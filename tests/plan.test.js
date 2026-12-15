@@ -121,6 +121,27 @@ assert.equal(webBody.messages[0],'진로 고민');assert.equal(elements['chat-me
 elements['concern-input'].value='두 번째 단계 수정';await elements['concern-form'].listeners.submit({preventDefault(){}});assert.equal(webBody.previousPlan.id,'personal');
 for(const v of values){const rec=vm.runInContext(`plansFor(generatedTopic,0,'${v}')`,context);assert.equal(rec.reason,plan.steps[0].recommendations[v].reason)}
 elements['start-button'].listeners.click();assert.equal(elements['stage-title'].textContent,'갈림길 1');assert.equal(elements['dog-recommendation'].textContent,'안정에 맞는 이유 0');
+assert.equal(elements['dog-recommendation-number'].textContent, 'AI 추천 · 1안');
+assert.equal(elements['dog-recommendation-title'].textContent, '행동 1');
+const painted = [];
+context.painted = painted;
+vm.runInContext(`
+  Object.assign(ctx, {
+    beginPath() {}, moveTo() {}, bezierCurveTo() {}, lineTo() {}, stroke() {}, setLineDash() {},
+    roundRect() {}, fill() {}, arc() {},
+    measureText: text => ({ width: Array.from(text).length * 16 }),
+    fillText: text => painted.push(text)
+  });
+  drawFork(x => x, 0, 0);
+`, context);
+for (const title of ['행동 1', '행동 2', '행동 3']) assert(painted.includes(title));
+assert(painted.includes('1안 · AI 추천'));
+assert(vm.runInContext("fitCanvasText('아주 긴 선택지 이름을 표시할 때도 카드 너비를 넘지 않습니다', 270)", context).endsWith('…'));
+vm.runInContext("state.priority = '자율'; updateHUD();", context);
+assert.equal(elements['dog-recommendation-number'].textContent, 'AI 추천 · 3안');
+assert.equal(elements['dog-recommendation-title'].textContent, '행동 3');
+assert.equal(elements['dog-recommendation'].textContent, '자율에 맞는 이유 0');
+assert(!html.includes('plan-composer-options'));
 elements['new-chat-button'].listeners.click();assert.equal(elements['chat-messages'].children.length,0);assert.equal(elements['start-button'].disabled,true);
 context.fetch=async()=>({ok:false,status:502,json:async()=>({code:'AI_AUTH_ERROR'})});
 elements['concern-input'].value='다시 시도';await elements['concern-form'].listeners.submit({preventDefault(){}});assert(elements['chat-status'].textContent.includes('AI_AUTH_ERROR'));assert.equal(elements['concern-input'].value,'다시 시도');

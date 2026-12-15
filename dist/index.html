@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#101627">
   <meta name="description" content="나의 고민으로 AI 계획을 만들고 선택의 갈림길을 걸어보세요">
   <title>Who Walks Whom? — 누가 누구를 산책시키는가?</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261216-compact">
 </head>
 <body>
   <main id="app">
@@ -38,13 +38,13 @@
           <p class="sidebar-kicker">YOUR COMPASS</p>
           <div class="goal-card original"><span>처음 정한 고민</span><strong id="original-goal"></strong></div>
           <div class="goal-card current"><span>지금 중요하게 여기는 것</span><strong id="current-goal"></strong></div>
-          <div class="stage-card"><span id="stage-number">CROSSROAD 01</span><h2 id="stage-title"></h2><p id="stage-prompt"></p><div id="stage-plans" class="stage-plans" aria-label="세 가지 선택지와 고려할 점"></div></div>
+          <div class="stage-card"><span id="stage-number">CROSSROAD 01</span><h2 id="stage-title"></h2><p id="stage-prompt"></p><ol id="stage-plans" class="sr-only" aria-label="세 가지 길의 선택지"></ol></div>
           <div id="visited-choice" class="visited-choice hidden" aria-live="polite"><span id="visited-choice-number"></span><strong id="visited-choice-plan"></strong><small id="visited-choice-reason"></small></div>
-          <div id="dog-message" class="dog-message"><span class="dog-icon">●<span>⌣</span></span><div><p id="dog-recommendation"></p><small id="dog-feedback" aria-live="polite"></small></div></div>
+
           <div class="controls"><span class="key-grid"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>움직여 길을 선택하세요.<br>강아지의 추천은 한 관점일 뿐이에요.</span></div>
         </aside>
         <div class="play-area">
-          <div class="play-topline"><span id="axis-label"></span><span>지난 갈림길로 돌아가 선택을 확인할 수 있습니다</span></div>
+          <div class="play-topline"><span id="axis-label"></span></div>
           <canvas id="game-canvas" aria-label="세 갈래 산책길"></canvas>
           <div class="trail-overview" role="img" aria-label="이동 중에도 계속 남는 전체 산책 경로">
             <div class="trail-overview-heading"><strong>지나온 길</strong><span>전체 경로</span></div>
@@ -55,11 +55,17 @@
               <circle id="trail-overview-current" cx="16" cy="46" r="5" />
             </svg>
           </div>
-          <div id="plan-composer" class="plan-composer" aria-label="세 가지 선택지와 고려할 점">
-            <div class="plan-composer-heading"><span class="composer-avatar" aria-hidden="true">✦</span><div><strong>AI 산책 동반자</strong><p>세 길에는 서로 다른 이점과 감수할 점이 있어요.</p></div></div>
-            <div id="plan-composer-options" class="plan-composer-options"></div>
-            <small>WASD로 움직이면 선택지는 왼쪽에 남습니다.</small>
-          </div>
+          <aside id="plan-composer" class="plan-composer" aria-label="AI 추천과 이유">
+            <div id="dog-message" class="dog-message">
+              <span class="recommendation-symbol" aria-hidden="true">✦</span>
+              <div class="recommendation-copy">
+                <span id="dog-recommendation-number" class="recommendation-label">AI 추천</span>
+                <strong id="dog-recommendation-title"></strong>
+                <p id="dog-recommendation"></p>
+                <small id="dog-feedback" aria-live="polite"></small>
+              </div>
+            </div>
+          </aside>
           <div class="play-footer"><div class="legend"><span><i class="legend-ai"></i> AI가 추천한 길</span><span><i class="legend-origin"></i> 다른 가능성</span><span><i class="legend-revise"></i> 강아지의 버티기</span></div><span id="movement-hint">D를 눌러 갈림길로 걸어가세요 →</span></div>
         </div>
       </div>
@@ -76,6 +82,6 @@
     </section>
   </main>
   <script src="scenarios.js" defer></script>
-  <script src="game.js?v=20261215-catalog" defer></script>
+  <script src="game.js?v=20261216-compact" defer></script>
 </body>
 </html>

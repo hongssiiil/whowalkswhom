@@ -89,13 +89,13 @@ function startGame(topic, priority) {
     topic, priority, plan: '아직 선택하지 않았습니다', destinationY: 290,
     stage: 0, phase: 'walking', player: { x: 120, y: 290 },
     trail: [{ x: 120, y: 290 }], trailSvgPath: '', decisions: [], lastForkY: 290, visitedChoiceIndex: -1,
-    dogMood: 'calm', tension: false, intentAway: false, feedbackMode: '', planPromptVisible: false,
+    dogMood: 'calm', tension: false, intentAway: false, feedbackMode: '',
     dog: { x: 195, y: 290, pose: 'walking', refusalTime: 0 },
     hint: 'D를 눌러 갈림길로 걸어가세요 →'
   };
   keys.clear(); previousTime = 0;
   $('original-goal').textContent = topic.question;
-  $('axis-label').textContent = `${topic.label} · 서로 다른 삶의 선택`;
+  $('axis-label').textContent = topic.label;
   const startPoint = trailOverviewPoint(state.trail[0]);
   state.trailSvgPath = `M${startPoint.x},${startPoint.y}`;
   $('trail-overview-line').setAttribute('d', state.trailSvgPath);
@@ -127,52 +127,23 @@ function updateHUD() {
     $('stage-prompt').textContent = step.prompt;
     $('stage-plans').replaceChildren();
     plans.options.forEach((choice, index) => {
-      const row = document.createElement('div');
-      row.className = `plan-row${index === plans.recommended ? ' recommended' : ''}`;
-      const number = document.createElement('b'); number.textContent = `${index + 1}안`;
-      const detail = document.createElement('span');
-      const name = document.createElement('strong'); name.textContent = choice.title;
-      const benefit = document.createElement('small'); benefit.textContent = `좋은 점 · ${choice.benefit}`;
-      const cost = document.createElement('small'); cost.textContent = `감수할 점 · ${choice.cost}`;
-      detail.append(name, benefit, cost); row.append(number, detail);
-      if (index === plans.recommended) {
-        const badge = document.createElement('em'); badge.textContent = 'AI 추천'; row.append(badge);
-      }
-      $('stage-plans').append(row);
+      const item = document.createElement('li');
+      item.textContent = `${index + 1}안: ${choice.title}${index === plans.recommended ? ' · AI 추천' : ''}`;
+      $('stage-plans').append(item);
     });
-    $('plan-composer-options').replaceChildren();
-    plans.options.forEach((choice, index) => {
-      const row = document.createElement('div');
-      row.className = `plan-composer-option${index === plans.recommended ? ' recommended' : ''}`;
-      const number = document.createElement('b'); number.textContent = `${index + 1}안`;
-      const detail = document.createElement('span');
-      const name = document.createElement('strong'); name.textContent = choice.title;
-      const benefit = document.createElement('small'); benefit.textContent = `좋은 점 · ${choice.benefit}`;
-      const cost = document.createElement('small'); cost.textContent = `감수할 점 · ${choice.cost}`;
-      detail.append(name, benefit, cost); row.append(number, detail);
-      if (index === plans.recommended) {
-        const badge = document.createElement('em'); badge.textContent = 'AI 추천'; row.append(badge);
-      }
-      $('plan-composer-options').append(row);
-    });
-    state.planPromptVisible = true;
-    $('stage-plans').setAttribute('aria-hidden', 'true');
-    $('plan-composer').removeAttribute('aria-hidden');
-    $('game').classList.add('plan-prompt-open', 'plan-prompt-enter');
-    requestAnimationFrame(() => requestAnimationFrame(() => $('game').classList.remove('plan-prompt-enter')));
     const suggested = plans.options[plans.recommended];
-    $('dog-recommendation').textContent = plans.reason || `‘${state.priority}’에 무게를 둔다면 “${suggested.title}” 쪽을 제안해요. ${suggested.benefit} 다만 ${suggested.cost}`;
+    $('dog-recommendation-number').textContent = `AI 추천 · ${plans.recommended + 1}안`;
+    $('dog-recommendation-title').textContent = suggested.title;
+    $('dog-recommendation').textContent = plans.reason || suggested.benefit;
+
   } else {
     $('stage-number').textContent = 'THE LAST STRETCH';
     $('stage-title').textContent = '마지막 길을 걸어가세요';
     $('stage-prompt').textContent = '다섯 선택의 흔적을 가지고 끝까지 걸어가세요.';
     $('stage-plans').replaceChildren();
-    $('plan-composer-options').replaceChildren();
-    state.planPromptVisible = false;
-    $('stage-plans').removeAttribute('aria-hidden');
-    $('plan-composer').setAttribute('aria-hidden', 'true');
-    $('game').classList.remove('plan-prompt-open', 'plan-prompt-enter');
-    $('dog-recommendation').textContent = '“이제 당신이 고른 길을 함께 걸어갈게요.”';
+    $('dog-recommendation-number').textContent = 'AI 동반자';
+    $('dog-recommendation-title').textContent = '선택한 길을 함께 걸어요';
+    $('dog-recommendation').textContent = '마지막 지점까지 걸어가세요.';
   }
   updateDogFeedback();
   $('movement-hint').textContent = state.hint;
@@ -185,18 +156,10 @@ function updateDogFeedback() {
   state.feedbackMode = mode;
   $('dog-message').classList.toggle('refusing', mode === 'refusing' || mode === 'reluctant');
   $('dog-feedback').textContent = mode === 'refusing'
-    ? '강아지가 멈춰 서서 버팁니다. 목줄이 팽팽해집니다.'
+    ? '강아지가 잠시 멈춰 섰어요.'
     : mode === 'reluctant'
-      ? '잠시 바닥에 누워 버티다가 다시 일어났습니다.'
-      : state.phase === 'finish' ? '마지막 길은 함께 편안하게 걸어갑니다.' : '추천 경로에서는 발걸음이 훨씬 가벼워집니다.';
-}
-
-function settlePlanComposer() {
-  if (!state?.planPromptVisible) return;
-  state.planPromptVisible = false;
-  $('stage-plans').removeAttribute('aria-hidden');
-  $('plan-composer').setAttribute('aria-hidden', 'true');
-  $('game').classList.remove('plan-prompt-open', 'plan-prompt-enter');
+      ? '강아지가 다시 일어났어요.'
+      : '';
 }
 
 function resizeCanvas() {
@@ -311,7 +274,6 @@ function updateMovement(dt) {
     }
   }
   if (!dx && !dy) { updateDogPosition(dt); recordTrail(); updateVisitedChoice(); return; }
-  settlePlanComposer();
   const norm = Math.hypot(dx, dy); dx /= norm; dy /= norm;
   const speed = state.tension ? (state.dog.refusalTime < .55 ? 0 : 105) : nearFork ? 340 : 220;
   p.y = Math.max(55, Math.min(525, p.y + dy * speed * dt));
@@ -531,6 +493,13 @@ function drawConnection(px, stage) {
   ctx.strokeStyle = '#dcefa277'; ctx.lineWidth = 3; ctx.setLineDash([10, 10]); ctx.stroke(); ctx.setLineDash([]);
 }
 
+function fitCanvasText(text, maxWidth) {
+  const characters = Array.from(String(text));
+  if (ctx.measureText(characters.join('')).width <= maxWidth) return characters.join('');
+  while (characters.length && ctx.measureText(`${characters.join('')}…`).width > maxWidth) characters.pop();
+  return `${characters.join('')}…`;
+}
+
 function drawFork(px, stage, time) {
   const gate = GATE_X(stage);
   const startX = px(gate - 360), endX = px(gate + 135), anchorY = stage ? LANES[state.decisions[stage - 1].lane] : 290;
@@ -542,14 +511,22 @@ function drawFork(px, stage, time) {
     ctx.strokeStyle = '#172e33'; ctx.lineWidth = 55; ctx.lineCap = 'round'; ctx.stroke();
     const recommended = i === recommendedFor(stage);
     ctx.strokeStyle = planColor(stage, i) + (chosenLane === i ? 'ff' : recommended ? 'dd' : '83'); ctx.lineWidth = chosenLane === i ? 5 : recommended ? 4 : 3; ctx.setLineDash([9, 10]); ctx.stroke(); ctx.setLineDash([]);
-    const bx = px(gate - 110), by = laneY - 42;
-    roundedRect(bx - 15, by, 150, 31, 15, '#172831ee');
-    ctx.fillStyle = planColor(stage, i); ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(`${i + 1}안${recommended ? ' · AI 추천' : ''}`, bx + 60, by + 20);
+    const choice = state.topic.steps[stage].options[i];
+    const cardW = Math.min(300, getScale().w - 28);
+    const bx = px(gate - 20) - cardW / 2, by = laneY - 83;
+    roundedRect(bx, by, cardW, 64, 13, recommended ? '#253f35f5' : '#172831f2');
+    ctx.strokeStyle = recommended ? '#dcef93' : '#69857b';
+    ctx.lineWidth = recommended ? 1.5 : 1;
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = planColor(stage, i); ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(`${i + 1}안${recommended ? ' · AI 추천' : ''}`, bx + 15, by + 21);
+    ctx.fillStyle = '#f4f7ed'; ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(fitCanvasText(choice.title, cardW - 30), bx + 15, by + 46);
     if (chosenLane === i) {
-      roundedRect(px(gate + 65), laneY - 41, 87, 27, 11, '#e8f0d9');
-      ctx.fillStyle = '#244239'; ctx.font = 'bold 11px sans-serif';
-      ctx.fillText('내가 고른 길', px(gate + 108), laneY - 23);
+      roundedRect(px(gate + 25), laneY + 29, 87, 25, 11, '#e8f0d9');
+      ctx.fillStyle = '#244239'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('내가 고른 길', px(gate + 68), laneY + 46);
     }
     ctx.beginPath(); ctx.arc(px(gate + 60), laneY, 6 + Math.sin(time * 3 + i) * 1.5, 0, Math.PI * 2);
     ctx.fillStyle = planColor(stage, i); ctx.fill();
