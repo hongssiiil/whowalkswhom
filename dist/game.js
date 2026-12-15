@@ -634,8 +634,28 @@ $('concern-form').addEventListener('submit', async event => {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const messages = { AI_NOT_CONFIGURED: 'AI 연결 설정을 확인해 주세요.', RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.', INVALID_INPUT: '고민을 2000자 이내로 적어주세요.', UPSTREAM_TIMEOUT: '계획 생성에 시간이 걸리고 있어요. 다시 시도해 주세요.' };
-      throw new Error(messages[data.code] || '계획을 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
+      const messages = {
+        AI_NOT_CONFIGURED: '서버에 API 키가 설정되지 않았어요. Vercel의 Production 환경 변수를 확인한 뒤 재배포해 주세요.',
+        AI_AUTH_ERROR: 'OpenAI API 키 인증에 실패했어요. Vercel에 저장한 키가 올바르고 유효한지 확인해 주세요.',
+        AI_MODEL_UNAVAILABLE: '설정된 AI 모델을 사용할 수 없어요. 모델 이름 또는 API 프로젝트의 모델 접근 권한을 확인해야 해요.',
+        AI_ACCESS_DENIED: 'OpenAI가 이 API 요청의 접근을 거부했어요. API 키와 프로젝트 권한을 확인해야 해요.',
+        AI_QUOTA_EXCEEDED: 'OpenAI API 크레딧 또는 사용 한도가 부족해요. OpenAI API의 결제·사용 한도를 확인해 주세요.',
+        AI_REQUEST_REJECTED: 'AI 서버가 요청 형식을 거부했어요. 연결 코드의 설정을 확인해야 해요.',
+        RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.',
+        INVALID_INPUT: '입력 길이를 줄여 주세요. 메시지당 2000자, 한 대화에서 총 8000자까지 입력할 수 있어요.',
+        UPSTREAM_TIMEOUT: 'AI 응답 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.',
+        UPSTREAM_UNAVAILABLE: 'AI 서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+        AI_OUTPUT_LIMIT: 'AI 답변이 길어져 중간에 멈췄어요. 더 간결한 계획을 요청해 주세요.',
+        AI_INCOMPLETE: 'AI가 답변을 끝내지 못했어요. 요청을 바꾸어 다시 시도해 주세요.',
+        AI_INVALID_RESPONSE: 'AI 응답을 계획으로 읽지 못했어요. 다시 시도해 주세요.',
+        AI_REFUSED: 'AI가 이 요청으로 계획을 만들 수 없다고 응답했어요. 고민을 다른 표현으로 적어주세요.',
+        FORBIDDEN: '사이트 주소 확인에 실패했어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.'
+      };
+      const code = Object.hasOwn(messages, data.code) ? data.code : `HTTP_${response.status}`;
+      const fallback = response.status === 404 ? '계획 API 경로를 찾지 못했어요. 배포 설정을 확인해야 해요.'
+        : [502, 503, 504].includes(response.status) ? '서버 실행 중 오류가 발생했어요. Vercel 실행 로그 확인이 필요해요.'
+        : '계획 요청을 처리하지 못했어요.';
+      throw new Error(`${messages[code] || fallback} (${code})`);
     }
     if (version !== chatVersion) return;
     if (!data.topic || data.topic.steps?.length !== 5) throw new Error('계획을 다시 만들어 주세요.');
@@ -653,7 +673,7 @@ $('concern-form').addEventListener('submit', async event => {
     $('walk-ready').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (error) {
     if (version !== chatVersion || error.name === 'AbortError') return;
-    $('chat-status').textContent = error.message;
+    $('chat-status').textContent = error instanceof TypeError ? '인터넷 연결을 확인한 뒤 다시 시도해 주세요. (NETWORK_ERROR)' : error.message;
     $('concern-input').value = message;
   } finally {
     if (version === chatVersion) {

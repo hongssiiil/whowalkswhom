@@ -55,7 +55,7 @@ export default async function handler(req, res) {
     }
   }
 
-  const apiKey = process.env.OPENAI_API_KEY || process.env.open_ai_key;
+  const apiKey = process.env.OPENAI_API_KEY?.trim() || process.env.open_ai_key?.trim();
   if (!apiKey) {
     return res.status(503).json({ code: "AI_NOT_CONFIGURED" });
   }
@@ -97,12 +97,12 @@ export default async function handler(req, res) {
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || "gpt-6-luna",
+        model: process.env.OPENAI_MODEL?.trim() || "gpt-6-luna",
         reasoning: { effort: "low" },
         store: false,
         instructions,
         input,
-        max_output_tokens: 6500,
+        max_output_tokens: 12000,
         text: {
           format: {
             type: "json_schema",
@@ -118,25 +118,46 @@ export default async function handler(req, res) {
     return res.status(502).json({ code: error.name === "TimeoutError" ? "UPSTREAM_TIMEOUT" : "UPSTREAM_UNAVAILABLE" });
   }
 
-  if (!upstream.ok) return res.status(upstream.status === 429 ? 429 : 502).json({ code: upstream.status === 429 ? "RATE_LIMITED" : "PLAN_UNAVAILABLE" });
+  if (!upstream.ok) {
+    const failure = await upstream.json().catch(() => ({}));
+    const upstreamCode = failure?.error?.code;
+    const upstreamType = failure?.error?.type;
+    let code = 'UPSTREAM_UNAVAILABLE';
+    if (upstream.status === 401) code = 'AI_AUTH_ERROR';
+    else if (upstreamCode === 'model_not_found' || upstream.status === 404) code = 'AI_MODEL_UNAVAILABLE';
+    else if (upstream.status === 403) code = 'AI_ACCESS_DENIED';
+    else if (upstream.status === 429) {
+      const quotaCodes = ['insufficient_quota', 'credit_balance_exhausted', 'billing_hard_limit_reached', 'organization_spend_limit_exceeded', 'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded', 'organization_usage_limit_exceeded'];
+      code = quotaCodes.includes(upstreamCode) || upstreamType === 'insufficient_quota' ? 'AI_QUOTA_EXCEEDED' : 'RATE_LIMITED';
+    } else if (upstream.status === 400 || upstream.status === 422) code = 'AI_REQUEST_REJECTED';
+    // Log only bounded metadata, never the key, user input or upstream error message.
+    const safe = value => typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,100}$/.test(value) ? value : undefined;
+    console.error('plan_api_error', { code, status: upstream.status, upstreamCode: safe(upstreamCode), requestId: safe(upstream.headers?.get('x-request-id')) });
+    return res.status(upstream.status === 429 ? 429 : 502).json({ code });
+  }
 
   let result;
   try { result = await upstream.json(); }
-  catch { return res.status(502).json({ code: "PLAN_UNAVAILABLE" }); }
+  catch { return res.status(502).json({ code: "AI_INVALID_RESPONSE" }); }
 
-  const outputText = (Array.isArray(result?.output) ? result.output : [])
-    .flatMap(item => Array.isArray(item?.content) ? item.content : [])
-    .find(item => item?.type === "output_text")?.text;
-  if (!outputText) return res.status(502).json({ code: "PLAN_UNAVAILABLE" });
+  if (result?.status === 'incomplete') {
+    const code = result.incomplete_details?.reason === 'max_output_tokens' ? 'AI_OUTPUT_LIMIT' : 'AI_INCOMPLETE';
+    return res.status(502).json({ code });
+  }
+  const content = (Array.isArray(result?.output) ? result.output : [])
+    .flatMap(item => Array.isArray(item?.content) ? item.content : []);
+  if (content.some(item => item?.type === 'refusal')) return res.status(422).json({ code: 'AI_REFUSED' });
+  const outputText = content.filter(item => item?.type === 'output_text').map(item => item.text).join('');
+  if (!outputText) return res.status(502).json({ code: 'AI_INVALID_RESPONSE' });
 
   try {
     const plan = JSON.parse(outputText);
-    if (!validPlan(plan)) return res.status(502).json({ code: 'PLAN_UNAVAILABLE' });
+    if (!validPlan(plan)) return res.status(502).json({ code: 'AI_INVALID_RESPONSE' });
     return res.status(200).json({ summary: plan.summary, topic: {
       id: 'personal', generated: true, label: plan.label, question: plan.question,
       initialPriority: plan.initialPriority, steps: plan.steps
     } });
   } catch {
-    return res.status(502).json({ code: "PLAN_UNAVAILABLE" });
+    return res.status(502).json({ code: "AI_INVALID_RESPONSE" });
   }
 }
