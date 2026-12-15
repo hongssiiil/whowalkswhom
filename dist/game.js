@@ -645,7 +645,15 @@ $('concern-form').addEventListener('submit', async event => {
         RATE_LIMITED: 'Gemini API 요청 또는 사용량 한도에 도달했어요. 잠시 후 재시도하거나 Google AI Studio에서 사용 한도를 확인해 주세요.',
         INVALID_INPUT: '입력 길이를 줄여 주세요. 메시지당 2000자, 한 대화에서 총 8000자까지 입력할 수 있어요.',
         UPSTREAM_TIMEOUT: 'AI 응답 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.',
-        UPSTREAM_UNAVAILABLE: 'AI 서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+        AI_KEY_FORMAT_ERROR: '저장된 API 키에 공백·줄바꿈·한글 등 사용할 수 없는 문자가 있어요. Google AI Studio에서 키 전체를 다시 복사해 저장해 주세요.',
+        AI_SERVICE_BUSY: 'Google Gemini 서버가 일시적으로 요청을 처리하지 못했어요. 자동 재시도 후에도 실패했으니 잠시 뒤 다시 시도해 주세요.',
+        AI_SERVICE_ERROR: 'Google Gemini 서버가 오류를 반환했어요. 잠시 뒤 다시 시도해 주세요.',
+        AI_DNS_ERROR: 'Vercel 서버에서 Google API 주소를 찾지 못했어요. 서버 연결 설정 확인이 필요해요.',
+        AI_TLS_ERROR: 'Vercel 서버와 Google 사이의 보안 연결에 실패했어요. 서버 연결 설정 확인이 필요해요.',
+        AI_CONNECTION_ERROR: 'Vercel 서버와 Google 사이의 연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.',
+        AI_TRANSPORT_ERROR: 'Vercel 서버에서 Google 요청을 전송하지 못했어요. Vercel 실행 로그 확인이 필요해요.',
+        AI_UPSTREAM_HTTP_ERROR: 'Google API가 예상하지 못한 오류를 반환했어요. 오류 코드를 확인해 주세요.',
+        UPSTREAM_UNAVAILABLE: '이전 버전의 오류 응답이에요. 페이지를 새로고침한 뒤 다시 시도해 주세요.',
         AI_OUTPUT_LIMIT: 'AI 답변이 길어져 중간에 멈췄어요. 더 간결한 계획을 요청해 주세요.',
         AI_INCOMPLETE: 'AI가 답변을 끝내지 못했어요. 요청을 바꾸어 다시 시도해 주세요.',
         AI_INVALID_RESPONSE: 'AI 응답을 계획으로 읽지 못했어요. 다시 시도해 주세요.',
@@ -656,7 +664,8 @@ $('concern-form').addEventListener('submit', async event => {
       const fallback = response.status === 404 ? '계획 API 경로를 찾지 못했어요. 배포 설정을 확인해야 해요.'
         : [502, 503, 504].includes(response.status) ? '서버 실행 중 오류가 발생했어요. Vercel 실행 로그 확인이 필요해요.'
         : '계획 요청을 처리하지 못했어요.';
-      throw new Error(`${messages[code] || fallback} (${code})`);
+      const upstream = Number.isInteger(data.upstreamStatus) && data.upstreamStatus >= 400 && data.upstreamStatus <= 599 ? ` / Google HTTP ${data.upstreamStatus}` : '';
+      throw new Error(`${messages[code] || fallback} (${code}${upstream})`);
     }
     if (version !== chatVersion) return;
     if (!data.topic || data.topic.steps?.length !== 5) throw new Error('계획을 다시 만들어 주세요.');

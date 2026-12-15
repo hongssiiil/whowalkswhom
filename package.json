@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/plan.test.js"
+    "test": "node tests/plan.test.js && node tests/gemini.test.js"
   }
 }

@@ -46,6 +46,7 @@ assert(requestBody.systemInstruction.parts[0].text.includes('갈림길'));
 assert.equal(requestBody.contents[0].parts[0].text, '진로 고민');
 assert.equal(valid.data.topic.steps.length, 5);
 process.env.GOOGLE_API_KEY = 'google-key'; await run(); assert.equal(requestHeaders['x-goog-api-key'], 'google-key');
+process.env.GEMINI_API_KEY = '한글 테스트'; assert.equal((await run()).data.code, 'AI_KEY_FORMAT_ERROR');
 process.env.GEMINI_API_KEY = 'preferred-key'; await run(); assert.equal(requestHeaders['x-goog-api-key'], 'preferred-key');
 process.env.GEMINI_MODEL = 'gemini-custom'; await run(); assert(requestUrl.endsWith('/gemini-custom:generateContent'));
 assert.equal(requestBody.generationConfig.thinkingConfig, undefined);
@@ -75,7 +76,7 @@ for (const [status, error, expected] of [
   [400, { status: 'INVALID_ARGUMENT' }, 'AI_REQUEST_REJECTED'],
   [402, {}, 'AI_QUOTA_EXCEEDED'],
   [429, { status: 'RESOURCE_EXHAUSTED' }, 'RATE_LIMITED'],
-  [503, { status: 'UNAVAILABLE' }, 'UPSTREAM_UNAVAILABLE']
+  [503, { status: 'UNAVAILABLE' }, 'AI_SERVICE_BUSY']
 ]) {
   globalThis.fetch = async () => ({ ok: false, status, json: async () => ({ error }) });
   const result = await run(); assert.equal(result.data.code, expected); assert(!JSON.stringify(result).includes('test-sensitive-value'));
@@ -108,3 +109,7 @@ elements['new-chat-button'].listeners.click();assert.equal(elements['chat-messag
 context.fetch=async()=>({ok:false,status:502,json:async()=>({code:'AI_AUTH_ERROR'})});
 elements['concern-input'].value='다시 시도';await elements['concern-form'].listeners.submit({preventDefault(){}});assert(elements['chat-status'].textContent.includes('AI_AUTH_ERROR'));assert.equal(elements['concern-input'].value,'다시 시도');
 console.log('PASS: DOM ids, chat submission, refinement, priority reasons, game start, reset');
+
+context.fetch = async () => ({ ok: false, status: 502, json: async () => ({ code: 'AI_SERVICE_BUSY', upstreamStatus: 503 }) });
+elements['concern-input'].value = '재시도'; await elements['concern-form'].listeners.submit({ preventDefault() {} });
+assert(elements['chat-status'].textContent.includes('AI_SERVICE_BUSY / Google HTTP 503'));

@@ -1,3 +1,5 @@
+import { requestGemini, transportErrorCode } from '../lib/gemini.js';
+
 const values = ['안정', '성장', '자율', '관계'];
 const string = { type: 'string' };
 const object = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -64,6 +66,8 @@ export default async function handler(req, res) {
     return res.status(503).json({ code: "AI_NOT_CONFIGURED" });
   }
 
+  if (!/^[\x21-\x7e]+$/.test(apiKey)) return res.status(503).json({ code: 'AI_KEY_FORMAT_ERROR' });
+
   const contentLength = Number(req.headers["content-length"] || 0);
   if (contentLength > 100_000) return res.status(413).json({ code: "INVALID_INPUT" });
 
@@ -100,9 +104,9 @@ export default async function handler(req, res) {
 
   const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
   if (!/^[a-zA-Z0-9._-]+$/.test(model)) return res.status(503).json({ code: 'AI_MODEL_UNAVAILABLE' });
-  let upstream;
+  let upstream, result, attempts;
   try {
-    upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    ({ response: upstream, payload: result, attempts } = await requestGemini(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: {
         'x-goog-api-key': apiKey,
@@ -118,18 +122,19 @@ export default async function handler(req, res) {
           ...(/^gemini-[34]/.test(model) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
         },
       }),
-      signal: AbortSignal.timeout(55_000),
-    });
+    }, { fallbackUrl: model === 'gemini-3.8-flash' ? 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent' : undefined }));
   } catch (error) {
-    return res.status(502).json({ code: error.name === "TimeoutError" ? "UPSTREAM_TIMEOUT" : "UPSTREAM_UNAVAILABLE" });
+    const code = transportErrorCode(error);
+    console.error('plan_api_error', { provider: 'gemini', phase: 'transport', code });
+    return res.status(502).json({ code });
   }
 
   if (!upstream.ok) {
-    const failure = await upstream.json().catch(() => ({}));
+    const failure = result;
     const upstreamCode = failure?.error?.status;
     const details = Array.isArray(failure?.error?.details) ? failure.error.details : [];
     const reasons = details.map(detail => detail?.reason).filter(reason => typeof reason === 'string');
-    let code = 'UPSTREAM_UNAVAILABLE';
+    let code = upstream.status === 503 ? 'AI_SERVICE_BUSY' : upstream.status >= 500 ? 'AI_SERVICE_ERROR' : 'AI_UPSTREAM_HTTP_ERROR';
     if (upstream.status === 401 || upstreamCode === 'UNAUTHENTICATED'
         || reasons.some(reason => ['API_KEY_INVALID', 'API_KEY_EXPIRED'].includes(reason))) code = 'AI_AUTH_ERROR';
     else if (upstream.status === 404) code = 'AI_MODEL_UNAVAILABLE';
@@ -140,13 +145,9 @@ export default async function handler(req, res) {
     else if (upstream.status === 400 || upstream.status === 422) code = 'AI_REQUEST_REJECTED';
     // Log only bounded metadata, never the key, user input or upstream error message.
     const safe = value => typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,100}$/.test(value) ? value : undefined;
-    console.error('plan_api_error', { code, status: upstream.status, upstreamCode: safe(upstreamCode), requestId: safe(upstream.headers?.get('x-request-id')) });
-    return res.status(upstream.status === 429 ? 429 : 502).json({ code });
+    console.error('plan_api_error', { provider: 'gemini', phase: 'http', attempts, code, status: upstream.status, upstreamCode: safe(upstreamCode), requestId: safe(upstream.headers?.get('x-request-id')) });
+    return res.status(upstream.status === 429 ? 429 : 502).json({ code, upstreamStatus: upstream.status });
   }
-
-  let result;
-  try { result = await upstream.json(); }
-  catch { return res.status(502).json({ code: "AI_INVALID_RESPONSE" }); }
 
   const candidate = Array.isArray(result?.candidates) ? result.candidates[0] : undefined;
   const blockReason = result?.promptFeedback?.blockReason;
