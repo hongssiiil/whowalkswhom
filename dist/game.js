@@ -16,6 +16,10 @@ let selectedPriority = null;
 
 function plansFor(topic, stage, priority = state?.priority) {
   const current = topic.steps[stage];
+  if (topic.generated) {
+    const recommendation = current.recommendations[priority || topic.initialPriority];
+    return { options: current.options, recommended: recommendation.option, reason: recommendation.reason };
+  }
   const matches = current.options.flatMap((option, index) => option.values.includes(priority) ? [index] : []);
   const recommended = matches.includes(current.ai) ? current.ai : matches[0] ?? current.ai;
   return { options: current.options, recommended };
@@ -43,17 +47,11 @@ function playTone(frequency = 440) {
   } catch (_) { /* Audio is optional. */ }
 }
 
-function topicById(id) { return TOPICS.find(topic => topic.id === id); }
-
-function updateStartButton() {
-  const topic = topicById($('start-button').dataset.topic);
-  $('start-button').disabled = !(topic && selectedPriority);
-  $('composer-prompt').textContent = topic && selectedPriority
-    ? `${topic.label} · 지금의 우선순위: ${selectedPriority}`
-    : topic ? '이 고민에서 먼저 지키고 싶은 것을 골라주세요'
-      : selectedPriority ? '고민할 질문을 골라주세요' : '질문과 우선순위를 고르면 산책할 수 있어요';
-  document.querySelector('.chat-composer').classList.toggle('ready', !!(topic && selectedPriority));
-}
+let generatedTopic = null;
+let previousTopic = null;
+let chatTurns = [];
+let chatController = null;
+let chatVersion = 0;
 
 function renderPriorityOptions() {
   const container = $('priority-options');
@@ -61,45 +59,28 @@ function renderPriorityOptions() {
   VALUES.forEach(value => {
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'priority-option';
-    button.setAttribute('role', 'radio'); button.setAttribute('aria-checked', 'false');
+    button.setAttribute('role', 'radio');
+    button.setAttribute('aria-checked', String(value === selectedPriority));
     button.textContent = value;
     button.addEventListener('click', () => {
       selectedPriority = value;
-      container.querySelectorAll('.priority-option').forEach(option => option.setAttribute('aria-checked', String(option === button)));
-      updateStartButton();
+      renderPriorityOptions();
     });
     container.append(button);
   });
 }
 
-function renderTopicOptions() {
-  const container = $('topic-options');
-  container.replaceChildren();
-  TOPICS.forEach((topic, index) => {
-    const button = document.createElement('button');
-    button.type = 'button'; button.className = 'topic-option';
-    button.setAttribute('role', 'radio'); button.setAttribute('aria-checked', 'false');
-    button.innerHTML = `<span class="option-number">0${index + 1}</span><strong></strong><span class="check" aria-hidden="true">✓</span>`;
-    button.querySelector('strong').textContent = topic.question;
-    button.addEventListener('click', () => {
-      container.querySelectorAll('.topic-option').forEach(option => option.setAttribute('aria-checked', 'false'));
-      button.setAttribute('aria-checked', 'true');
-      $('user-question').textContent = topic.question;
-      $('user-message').classList.remove('hidden');
-      $('topic-confirmation').textContent = '좋아요. 이 고민을 함께 걸어볼게요. 먼저 지금 중요하게 여기는 것을 골라주세요.';
-      $('assistant-reply').classList.remove('hidden');
-      document.querySelector('.welcome-lockup').classList.add('conversation-started');
-      $('start-button').dataset.topic = topic.id;
-      updateStartButton();
-      document.querySelector('.conversation-scroll').scrollTop = 0;
-      playTone(520);
-    });
-    container.append(button);
-  });
+function chatMessage(text, role) {
+  const item = document.createElement('div');
+  item.className = `concern-message ${role}`;
+  item.textContent = text;
+  $('chat-messages').append(item);
+  item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  return item;
 }
 
 function showScreen(name) {
-  ['intro', 'planner', 'game', 'ending'].forEach(id => $(id).classList.toggle('hidden', id !== name));
+  ['intro', 'game', 'ending'].forEach(id => $(id).classList.toggle('hidden', id !== name));
   window.scrollTo(0, 0);
 }
 
@@ -180,7 +161,7 @@ function updateHUD() {
     $('game').classList.add('plan-prompt-open', 'plan-prompt-enter');
     requestAnimationFrame(() => requestAnimationFrame(() => $('game').classList.remove('plan-prompt-enter')));
     const suggested = plans.options[plans.recommended];
-    $('dog-recommendation').textContent = `‘${state.priority}’에 무게를 둔다면 “${suggested.title}” 쪽을 제안해요. ${suggested.benefit} 다만 ${suggested.cost}`;
+    $('dog-recommendation').textContent = plans.reason || `‘${state.priority}’에 무게를 둔다면 “${suggested.title}” 쪽을 제안해요. ${suggested.benefit} 다만 ${suggested.cost}`;
   } else {
     $('stage-number').textContent = 'THE LAST STRETCH';
     $('stage-title').textContent = '마지막 길을 걸어가세요';
@@ -601,106 +582,89 @@ window.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur', () => keys.clear());
 window.addEventListener('resize', resizeCanvas);
 $('start-button').addEventListener('click', () => {
-  const topic = topicById($('start-button').dataset.topic);
-  if (topic && selectedPriority) startGame(topic, selectedPriority);
+  if (generatedTopic && selectedPriority && !chatController) startGame(generatedTopic, selectedPriority);
 });
 function resetIntro() {
-  state = null; keys.clear();
-  selectedPriority = null;
-  $('start-button').disabled = true; delete $('start-button').dataset.topic;
-  $('user-message').classList.add('hidden');
-  $('assistant-reply').classList.add('hidden');
-  document.querySelector('.welcome-lockup').classList.remove('conversation-started');
-  $('user-question').textContent = '';
-  $('topic-confirmation').textContent = '';
-  $('composer-prompt').textContent = '질문과 우선순위를 고르면 산책할 수 있어요';
-  document.querySelector('.chat-composer').classList.remove('ready');
-  $('topic-options').querySelectorAll('.topic-option').forEach(option => option.setAttribute('aria-checked', 'false'));
-  $('priority-options').querySelectorAll('.priority-option').forEach(option => option.setAttribute('aria-checked', 'false'));
+  chatVersion++;
+  chatController?.abort(); chatController = null;
+  state = null; keys.clear(); generatedTopic = null; selectedPriority = null; chatTurns = []; previousTopic = null;
+  $('chat-messages').replaceChildren();
+  $('walk-ready').classList.add('hidden');
+  $('start-button').disabled = true;
+  $('send-concern').disabled = false;
+  $('send-concern').textContent = '계획 만들기';
+  $('chat-status').textContent = '';
+  $('concern-input').value = '';
+  $('concern-input').disabled = false;
+  $('intro-title').classList.remove('compact');
   showScreen('intro');
+  $('concern-input').focus();
 }
 $('restart-button').addEventListener('click', resetIntro);
 $('new-chat-button').addEventListener('click', resetIntro);
-$('planner-nav-button').addEventListener('click', () => showScreen('planner'));
-$('planner-back-button').addEventListener('click', resetIntro);
-$('planner-brand').addEventListener('click', event => { event.preventDefault(); resetIntro(); });
-$('planner-retry').addEventListener('click', () => $('planner-concern').focus());
-$('planner-concern').addEventListener('input', event => {
-  $('planner-char-count').textContent = String(event.currentTarget.value.length);
-});
-$('planner-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const concern = $('planner-concern').value.trim();
-  if (concern.length < 10) {
-    $('planner-concern').setCustomValidity('고민을 조금 더 자세히 적어주세요.');
-    $('planner-concern').reportValidity();
-    return;
+$('concern-input').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault(); $('concern-form').requestSubmit();
   }
-  $('planner-concern').setCustomValidity('');
-  const submit = $('planner-submit');
-  const result = $('planner-result');
-  const error = $('planner-error');
-  $('planner-empty').classList.add('hidden');
-  $('planner-output').classList.add('hidden');
-  error.classList.add('hidden');
-  error.textContent = '';
-  result.setAttribute('aria-busy', 'true');
-  submit.disabled = true;
-  submit.querySelector('span').textContent = '상황에 맞는 계획을 정리하고 있어요…';
+});
+$('concern-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const message = $('concern-input').value.trim();
+  if (!message || chatController) return;
+  if (chatTurns.length >= 6) {
+    $('chat-status').textContent = '새 대화를 시작하면 새로운 계획을 만들 수 있어요.'; return;
+  }
+  const version = ++chatVersion;
+  chatController = new AbortController();
+  const turns = [...chatTurns, message];
+  chatMessage(message, 'user');
+  $('intro-title').classList.add('compact');
+  $('walk-ready').classList.add('hidden');
+  $('start-button').disabled = true;
+  generatedTopic = null;
+  $('concern-input').value = '';
+  $('concern-input').disabled = true;
+  $('send-concern').disabled = true;
+  $('send-concern').textContent = '계획 만드는 중…';
+  $('chat-status').textContent = '고민에 맞는 갈림길과 추천 이유를 만들고 있어요.';
   try {
     const response = await fetch('/api/plan', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        concern,
-        horizon: $('planner-horizon').value,
-        dailyMinutes: Number($('planner-time').value),
-        constraint: $('planner-constraint').value.trim()
-      })
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: turns, previousPlan: previousTopic }), signal: chatController.signal
     });
-    const payload = await response.json().catch(() => ({}));
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const messages = {
-        AI_NOT_CONFIGURED: '아직 AI 연결이 준비되지 않았어요. 사이트 소유자가 OpenAI API 키를 설정하면 사용할 수 있습니다.',
-        SIGN_IN_REQUIRED: '계획을 만들려면 이 사이트에 로그인해 주세요.',
-        INVALID_INPUT: '고민을 10자 이상, 2000자 이하로 적어주세요.',
-        RATE_LIMITED: '잠시 쉬었다가 다시 시도해 주세요.'
-      };
-      throw new Error(messages[payload.code] || '계획을 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
+      const messages = { AI_NOT_CONFIGURED: 'AI 연결 설정을 확인해 주세요.', RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.', INVALID_INPUT: '고민을 2000자 이내로 적어주세요.', UPSTREAM_TIMEOUT: '계획 생성에 시간이 걸리고 있어요. 다시 시도해 주세요.' };
+      throw new Error(messages[data.code] || '계획을 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
     }
-    renderPersonalPlan(payload.plan);
-  } catch (requestError) {
-    error.textContent = requestError instanceof TypeError
-      ? '연결이 잠시 끊겼어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'
-      : requestError.message;
-    error.classList.remove('hidden');
+    if (version !== chatVersion) return;
+    if (!data.topic || data.topic.steps?.length !== 5) throw new Error('계획을 다시 만들어 주세요.');
+    generatedTopic = data.topic; previousTopic = data.topic;
+    chatTurns = turns;
+    selectedPriority = generatedTopic.initialPriority;
+    const reply = chatMessage(data.summary, 'assistant');
+    const stages = document.createElement('ol'); stages.className = 'chat-stages';
+    generatedTopic.steps.forEach(step => { const li = document.createElement('li'); li.textContent = step.title; stages.append(li); });
+    reply.append(stages);
+    renderPriorityOptions();
+    $('walk-ready').classList.remove('hidden');
+    $('start-button').disabled = false;
+    $('chat-status').textContent = '';
+    $('walk-ready').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (error) {
+    if (version !== chatVersion || error.name === 'AbortError') return;
+    $('chat-status').textContent = error.message;
+    $('concern-input').value = message;
   } finally {
-    result.setAttribute('aria-busy', 'false');
-    submit.disabled = false;
-    submit.querySelector('span').textContent = '내 상황에 맞는 계획 만들기';
+    if (version === chatVersion) {
+      chatController = null;
+      $('concern-input').disabled = false;
+      $('send-concern').disabled = false;
+      $('send-concern').textContent = chatTurns.length ? '계획 수정하기' : '계획 만들기';
+      $('concern-input').focus();
+    }
   }
 });
-
-function renderPersonalPlan(plan) {
-  $('plan-title').textContent = plan.title;
-  $('plan-understanding').textContent = plan.understanding;
-  $('plan-first-step').textContent = plan.first_step;
-  $('plan-horizon-label').textContent = `${$('planner-horizon').value} 계획`;
-  $('plan-steps').replaceChildren();
-  plan.steps.forEach(step => {
-    const item = document.createElement('li');
-    const when = document.createElement('span'); when.className = 'plan-step-when'; when.textContent = step.when;
-    const action = document.createElement('strong'); action.textContent = step.action;
-    const effort = document.createElement('small'); effort.textContent = step.effort;
-    item.append(when, action, effort); $('plan-steps').append(item);
-  });
-  $('plan-friction').textContent = plan.friction;
-  $('plan-support').textContent = plan.support;
-  $('plan-checkpoint').textContent = plan.checkpoint;
-  $('planner-empty').classList.add('hidden');
-  $('planner-error').classList.add('hidden');
-  $('planner-output').classList.remove('hidden');
-}
 
 $('sound-toggle').addEventListener('click', () => {
   soundOn = !soundOn;
@@ -708,5 +672,4 @@ $('sound-toggle').addEventListener('click', () => {
   $('sound-toggle').setAttribute('aria-label', soundOn ? '소리 끄기' : '소리 켜기');
   playTone(550);
 });
-renderTopicOptions();
-renderPriorityOptions();
+
