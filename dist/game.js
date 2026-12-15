@@ -99,7 +99,7 @@ function renderTopicOptions() {
 }
 
 function showScreen(name) {
-  ['intro', 'game', 'ending'].forEach(id => $(id).classList.toggle('hidden', id !== name));
+  ['intro', 'planner', 'game', 'ending'].forEach(id => $(id).classList.toggle('hidden', id !== name));
   window.scrollTo(0, 0);
 }
 
@@ -621,6 +621,87 @@ function resetIntro() {
 }
 $('restart-button').addEventListener('click', resetIntro);
 $('new-chat-button').addEventListener('click', resetIntro);
+$('planner-nav-button').addEventListener('click', () => showScreen('planner'));
+$('planner-back-button').addEventListener('click', resetIntro);
+$('planner-brand').addEventListener('click', event => { event.preventDefault(); resetIntro(); });
+$('planner-retry').addEventListener('click', () => $('planner-concern').focus());
+$('planner-concern').addEventListener('input', event => {
+  $('planner-char-count').textContent = String(event.currentTarget.value.length);
+});
+$('planner-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const concern = $('planner-concern').value.trim();
+  if (concern.length < 10) {
+    $('planner-concern').setCustomValidity('고민을 조금 더 자세히 적어주세요.');
+    $('planner-concern').reportValidity();
+    return;
+  }
+  $('planner-concern').setCustomValidity('');
+  const submit = $('planner-submit');
+  const result = $('planner-result');
+  const error = $('planner-error');
+  $('planner-empty').classList.add('hidden');
+  $('planner-output').classList.add('hidden');
+  error.classList.add('hidden');
+  error.textContent = '';
+  result.setAttribute('aria-busy', 'true');
+  submit.disabled = true;
+  submit.querySelector('span').textContent = '상황에 맞는 계획을 정리하고 있어요…';
+  try {
+    const response = await fetch('/api/plan', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        concern,
+        horizon: $('planner-horizon').value,
+        dailyMinutes: Number($('planner-time').value),
+        constraint: $('planner-constraint').value.trim()
+      })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const messages = {
+        AI_NOT_CONFIGURED: '아직 AI 연결이 준비되지 않았어요. 사이트 소유자가 OpenAI API 키를 설정하면 사용할 수 있습니다.',
+        SIGN_IN_REQUIRED: '계획을 만들려면 이 사이트에 로그인해 주세요.',
+        INVALID_INPUT: '고민을 10자 이상, 2000자 이하로 적어주세요.',
+        RATE_LIMITED: '잠시 쉬었다가 다시 시도해 주세요.'
+      };
+      throw new Error(messages[payload.code] || '계획을 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+    renderPersonalPlan(payload.plan);
+  } catch (requestError) {
+    error.textContent = requestError instanceof TypeError
+      ? '연결이 잠시 끊겼어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'
+      : requestError.message;
+    error.classList.remove('hidden');
+  } finally {
+    result.setAttribute('aria-busy', 'false');
+    submit.disabled = false;
+    submit.querySelector('span').textContent = '내 상황에 맞는 계획 만들기';
+  }
+});
+
+function renderPersonalPlan(plan) {
+  $('plan-title').textContent = plan.title;
+  $('plan-understanding').textContent = plan.understanding;
+  $('plan-first-step').textContent = plan.first_step;
+  $('plan-horizon-label').textContent = `${$('planner-horizon').value} 계획`;
+  $('plan-steps').replaceChildren();
+  plan.steps.forEach(step => {
+    const item = document.createElement('li');
+    const when = document.createElement('span'); when.className = 'plan-step-when'; when.textContent = step.when;
+    const action = document.createElement('strong'); action.textContent = step.action;
+    const effort = document.createElement('small'); effort.textContent = step.effort;
+    item.append(when, action, effort); $('plan-steps').append(item);
+  });
+  $('plan-friction').textContent = plan.friction;
+  $('plan-support').textContent = plan.support;
+  $('plan-checkpoint').textContent = plan.checkpoint;
+  $('planner-empty').classList.add('hidden');
+  $('planner-error').classList.add('hidden');
+  $('planner-output').classList.remove('hidden');
+}
+
 $('sound-toggle').addEventListener('click', () => {
   soundOn = !soundOn;
   $('sound-toggle').textContent = soundOn ? '♪ ON' : '♪ OFF';
@@ -629,4 +710,3 @@ $('sound-toggle').addEventListener('click', () => {
 });
 renderTopicOptions();
 renderPriorityOptions();
-
