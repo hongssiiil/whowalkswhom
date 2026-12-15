@@ -13,12 +13,14 @@ const step = object({
 });
 const planSchema = object({
   summary: string, label: string, question: string,
+  valueLabels: object(Object.fromEntries(values.map(value => [value, string]))),
   initialPriority: { type: 'string', enum: values },
   steps: { type: 'array', items: step }
 });
 const instructions = `사용자와 대화하며 고민을 실행 가능한 산책 계획으로 정리하는 동반자입니다.
 한국어로 간결하게 답하세요. 전달된 메시지는 처음 고민과 후속 수정 요청입니다. 모든 맥락을 반영하되 최신 수정 요청을 우선하세요.
 summary는 계획을 소개하는 짧은 1~2문장, label은 짧은 고민 주제, question은 사용자의 고민을 한 문장으로 정리하세요.
+valueLabels에는 사용자의 고민에 맞는 서로 다른 판단 기준 네 개를 작성하세요. 안정/성장/자율/관계는 내부 식별자일 뿐 화면에 표시되는 문구가 아닙니다. 각 키에 12자 이내의 구체적인 문구를 넣으세요. 예: 진로 고민이면 수입의 지속성/적성 발견/일하는 방식/주변의 지지, 관계 고민이면 마음의 편안함/솔직한 대화/나의 경계/관계 회복. 예시를 그대로 반복하지 말고 실제 고민에 맞춰 만드세요. 이후 values와 recommendations의 키는 이 문구에 대응하는 식별자이며 추천 이유와 행동도 해당 기준을 반영해야 합니다.
 산책은 순서대로 5개의 갈림길을 거칩니다. 각 갈림길의 title은 고민에 맞춘 짧고 구체적인 이름(20자 이내), prompt는 그 단계에서 고려할 질문입니다.
 각 갈림길에는 정확히 3개의 다른 실행 선택지를 만드세요. 각 선택지의 title은 구체적인 행동(14자 이내, 예: 관심사 목록 적기), benefit과 cost는 장점과 감수할 점 한 문장씩입니다. values는 그 선택과 관련된 안정/성장/자율/관계입니다.
 각 갈림길에서 안정/성장/자율/관계 각각을 우선할 때 추천할 선택지 인덱스(0~2)와 이유를 recommendations에 작성하세요. 추천 이유는 사용자의 상황과 우선순위를 연결한 짧은 한 문장(45자 이내)으로 작성하세요. 선택지 이름이나 추천한다는 말은 반복하지 마세요. 같은 추천이라도 각 가치에 맞는 이유를 쓰세요. 장점과 감수할 점은 각각 40자 이내로 간결하게 작성하세요.
@@ -36,9 +38,10 @@ function validResolution(result) {
   return result && text(result.overview) && text(result.checkIn) && Array.isArray(result.actions) && result.actions.length === 3 && result.actions.every(a => a && ['when','title','how','done'].every(k=>text(a[k])));
 }
 
-function validPlan(plan) {
+function validPlan(plan, requireLabels = false) {
   const text = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 1200;
   return plan && text(plan.summary) && text(plan.label) && text(plan.question) && values.includes(plan.initialPriority)
+    && ((!requireLabels && plan.valueLabels == null) || (plan.valueLabels && values.every(v => typeof plan.valueLabels[v] === 'string' && plan.valueLabels[v].trim().length > 0 && plan.valueLabels[v].length <= 24) && new Set(values.map(v=>plan.valueLabels[v].trim())).size === 4))
     && Array.isArray(plan.steps) && plan.steps.length === 5 && plan.steps.every(step =>
       step && text(step.title) && text(step.prompt) && Array.isArray(step.options) && step.options.length === 3
       && step.options.every(option => option && text(option.title) && text(option.benefit) && text(option.cost)
@@ -98,7 +101,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ code: 'INVALID_INPUT' });
   }
   const resolutionMode = body.mode === 'resolution';
-  if (resolutionMode && (!Array.isArray(body.decisions) || body.decisions.length !== 5 || body.decisions.some(d => !d || !values.includes(d.value) || ['title','benefit','cost'].some(k => typeof d[k] !== 'string' || !d[k].trim() || d[k].length > 1200)))) return res.status(400).json({code:'INVALID_INPUT'});
+  if (resolutionMode && (!Array.isArray(body.decisions) || body.decisions.length !== 5 || body.decisions.some(d => !d || !values.includes(d.value) || (d.valueLabel != null && (typeof d.valueLabel !== 'string' || !d.valueLabel.trim() || d.valueLabel.length > 24)) || ['title','benefit','cost'].some(k => typeof d[k] !== 'string' || !d[k].trim() || d[k].length > 1200)))) return res.status(400).json({code:'INVALID_INPUT'});
   const contents = [];
   const earlierMessages = messages.slice(0, -1);
   if (earlierMessages.length) {
@@ -115,7 +118,7 @@ export default async function handler(req, res) {
   if (contents.at(-1)?.role === 'user') contents.at(-1).parts.push(latest);
   else contents.push({ role: 'user', parts: [latest] });
 
-  if (resolutionMode) contents.at(-1).parts.push({text: JSON.stringify({selectedActions: body.decisions.map(({title,value,benefit,cost}) => ({title,value,benefit,cost}))})});
+  if (resolutionMode) contents.at(-1).parts.push({text: JSON.stringify({selectedActions: body.decisions.map(({title,value,valueLabel,benefit,cost}) => ({title,value:valueLabel || value,benefit,cost}))})});
 
   const configured = process.env.GEMINI_MODEL?.trim();
   if (configured && !/^[a-zA-Z0-9._-]+$/.test(configured)) return res.status(503).json({ code: 'AI_MODEL_UNAVAILABLE' });
@@ -191,10 +194,10 @@ export default async function handler(req, res) {
   try {
     const plan = JSON.parse(outputText);
     if (resolutionMode) return validResolution(plan) ? res.status(200).json({resolution:plan}) : res.status(502).json({code:'AI_INVALID_RESPONSE'});
-    if (!validPlan(plan)) return res.status(502).json({ code: 'AI_INVALID_RESPONSE' });
+    if (!validPlan(plan, true)) return res.status(502).json({ code: 'AI_INVALID_RESPONSE' });
     return res.status(200).json({ summary: plan.summary, topic: {
       id: 'personal', generated: true, label: plan.label, question: plan.question,
-      initialPriority: plan.initialPriority, steps: plan.steps
+      initialPriority: plan.initialPriority, valueLabels: plan.valueLabels, steps: plan.steps
     } });
   } catch {
     return res.status(502).json({ code: "AI_INVALID_RESPONSE" });

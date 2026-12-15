@@ -6,7 +6,7 @@ import handler from '../api/plan.js';
 // All API calls are mocked: no credentials or paid network requests are used.
 const values = ['안정', '성장', '자율', '관계'];
 const plan = {
-  summary: '맞춤 계획입니다.', label: '진로', question: '진로가 고민인가요?', initialPriority: '안정',
+  valueLabels: {'안정':'수입의 지속성','성장':'적성 발견','자율':'일하는 방식','관계':'주변의 지지'}, summary: '맞춤 계획입니다.', label: '진로', question: '진로가 고민인가요?', initialPriority: '안정',
   steps: Array.from({ length: 5 }, (_, i) => ({
     title: `갈림길 ${i + 1}`, prompt: '무엇을 해볼까요?',
     options: Array.from({ length: 3 }, (_, j) => ({ title: `행동 ${j + 1}`, benefit: '좋은 점', cost: '감수할 점', values: [values[j]] })),
@@ -37,6 +37,7 @@ assert.equal((await run()).status, 503); assert.equal(calls, 0);
 process.env.open_ai_key = ' test-google-key ';
 const valid = await run();
 assert.equal(valid.status, 200);
+assert.deepEqual(valid.data.topic.valueLabels,plan.valueLabels);
 assert.equal(requestHeaders['x-goog-api-key'], 'test-google-key');
 assert(!requestHeaders.authorization);
 assert.equal(requestUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
@@ -131,6 +132,7 @@ elements['concern-input'].value='진로 고민';await elements['concern-form'].l
 assert.equal(webBody.messages[0],'진로 고민');assert.equal(elements['chat-messages'].children.length,2);assert.equal(elements['start-button'].disabled,false);
 elements['concern-input'].value='두 번째 단계 수정';await elements['concern-form'].listeners.submit({preventDefault(){}});assert.equal(webBody.previousPlan.id,'personal');
 for(const v of values){const rec=vm.runInContext(`plansFor(generatedTopic,0,'${v}')`,context);assert.equal(rec.reason,plan.steps[0].recommendations[v].reason)}
+assert.deepEqual(elements['priority-options'].children.map(x=>x.textContent),Object.values(plan.valueLabels));
 elements['start-button'].listeners.click();assert.equal(elements['stage-title'].textContent,'갈림길 1');assert.equal(elements['dog-recommendation'].textContent,'안정에 맞는 이유 0');
 assert.equal(elements['dog-recommendation-number'].textContent, 'AI 추천 · 1안');
 assert.equal(elements['dog-recommendation-title'].textContent, '행동 1');
@@ -186,7 +188,7 @@ const motion = vm.runInContext(`(() => {
 })()`, context);
 assert(motion.samples.every(s => s.step > 0 && s.pose === 'walking' && s.dogStep < 10));
 assert(motion.samples[0].speed > 320);
-assert(motion.slow > 105 && motion.slow < 140);
+assert(motion.slow > 135 && motion.slow < 170);
 assert(motion.recovered > motion.slow && motion.recovered - motion.slow < 15);
 assert(motion.connection >= 400 && motion.connection < 600);
 console.log('PASS: smooth resistance, uninterrupted motion, recovery, wider fork spacing');
@@ -200,7 +202,7 @@ const pulling = vm.runInContext(`(() => {
   const recommendedTitle = plansFor(state.topic, 0).options[recommendedFor(0)].title;
   startGame(generatedTopic, '자율'); dockRecommendation();
   state.player = {x: 580, y: 132}; state.intentAway = true;
-  keys.add('d'); keys.add('w');
+  keys.add('d');
   for (let i = 0; i < 300 && state.phase === 'walking'; i++) updateMovement(1/60);
   const otherChoice = $('decision-title').textContent;
   keys.clear();
@@ -209,6 +211,7 @@ const pulling = vm.runInContext(`(() => {
 assert(pulling.waited);
 assert.equal(pulling.idleChoice, pulling.recommendedTitle);
 assert.equal(pulling.phase, 'deciding');
+assert.deepEqual(elements['reason-options'].children.map(x=>x.textContent),Object.values(plan.valueLabels));
 assert.notEqual(pulling.otherChoice, pulling.recommendedTitle);
 console.log('PASS: reading pause, idle AI selection, player can resist and choose another path');
 context.window.previewResolution = () => resolution;

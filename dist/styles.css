@@ -206,3 +206,12 @@
 .resolution-step .resolution-done{font-size:14px;color:#afc4b3;border-top:1px solid #4d655b;padding-top:12px;margin-top:16px}
 .resolution-check{padding:14px 18px;background:#dcef930d;border-radius:12px}
 @media(max-width:760px){#decision-review-list{grid-template-columns:1fr}}
+
+.concern-screen.chat-start .concern-content{flex:0;margin:auto auto 0;padding:36px 24px 24px}
+.concern-screen.chat-start .concern-content h1{margin:0;font-size:clamp(28px,4vw,42px);word-break:keep-all}
+.concern-screen.chat-start .concern-compose-wrap{position:static;margin:0 auto auto;padding-top:0;padding-bottom:48px;border-top:0}
+.concern-screen.chat-start .concern-compose{padding:20px;border:1px solid #9ab292;box-shadow:0 12px 44px #293e2912}
+.concern-screen.chat-start .concern-compose textarea{min-height:90px;font-size:18px}
+.priority-options{flex-wrap:wrap}
+.reason-options button{word-break:keep-all;overflow-wrap:break-word;line-height:1.5}
+@media(max-width:600px){.concern-screen.chat-start .concern-content{padding:28px 20px 20px}.concern-screen.chat-start .concern-compose{padding:14px}.concern-screen.chat-start .concern-compose textarea{font-size:16px;min-height:76px}}

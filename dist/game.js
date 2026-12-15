@@ -14,6 +14,10 @@ let audioContext = null;
 let soundOn = false;
 let selectedPriority = null;
 
+function valueLabel(value, topic = state?.topic) {
+  return topic?.valueLabels?.[value] || value;
+}
+
 function plansFor(topic, stage, priority = state?.priority) {
   const current = topic.steps[stage];
   if (topic.generated) {
@@ -61,7 +65,7 @@ function renderPriorityOptions() {
     button.type = 'button'; button.className = 'priority-option';
     button.setAttribute('role', 'radio');
     button.setAttribute('aria-checked', String(value === selectedPriority));
-    button.textContent = value;
+    button.textContent = valueLabel(value, generatedTopic);
     button.addEventListener('click', () => {
       selectedPriority = value;
       renderPriorityOptions();
@@ -145,7 +149,7 @@ $('recommendation-confirm').addEventListener('click', () => {
 function updateHUD() {
   if (!state) return;
   const { topic, stage } = state;
-  $('current-goal').textContent = `${state.priority} · ${state.plan}`;
+  $('current-goal').textContent = `${valueLabel(state.priority)} · ${state.plan}`;
   $('progress-text').textContent = stage < STAGE_COUNT ? `${String(stage + 1).padStart(2, '0')} / 05` : '05 / 05';
   $('progress-dots').replaceChildren();
   for (let i = 0; i < STAGE_COUNT; i++) {
@@ -247,7 +251,7 @@ function updateVisitedChoice() {
   const decision = state.decisions[nearest];
   $('visited-choice-number').textContent = `지나온 갈림길 ${nearest + 1} / 5`;
   $('visited-choice-plan').textContent = decision.plan;
-  $('visited-choice-reason').textContent = `중요하게 여긴 것: ${decision.value}`;
+  $('visited-choice-reason').textContent = `중요하게 여긴 것: ${decision.valueLabel || valueLabel(decision.value)}`;
 }
 
 function updateDogPosition(dt) {
@@ -300,9 +304,9 @@ function updateMovement(dt) {
     if (nearFork && !state.intentAway && (Math.abs(p.y - aiY) <= 68 || (dy && Math.sign(dy) === Math.sign(aiY - p.y)))) state.dogMood = 'calm';
     // A persistent pull remains weaker than deliberate player input.
     const gap = aiY - p.y;
-    const pullY = nearFork ? Math.sign(gap) * Math.min(Math.abs(gap), 65 * dt) : 0;
+    const pullY = nearFork ? Math.sign(gap) * Math.min(Math.abs(gap), 42 * dt) : 0;
     p.y += pullY;
-    const pullX = state.tension ? 24 : 65;
+    const pullX = state.tension ? 16 : 42;
     p.x += pullX * dt;
     if (!dx && !dy && nearFork && Math.abs(aiY - p.y) > 45) p.x = Math.min(p.x, gate - 7);
     updateDogFeedback();
@@ -311,7 +315,7 @@ function updateMovement(dt) {
       $('movement-hint').textContent = state.hint;
     }
   }
-  const targetSpeed = state.tension ? 105 : nearFork ? 340 : 220;
+  const targetSpeed = state.tension ? 135 : nearFork ? 340 : 220;
   state.moveSpeed += (targetSpeed - state.moveSpeed) * (1 - Math.exp(-dt / .45));
   const norm = Math.hypot(dx, dy) || 1; dx /= norm; dy /= norm;
   const speed = state.moveSpeed;
@@ -356,7 +360,7 @@ function choosePath(laneIndex) {
   $('reason-options').replaceChildren();
   VALUES.forEach(value => {
     const button = document.createElement('button');
-    button.type = 'button'; button.textContent = value;
+    button.type = 'button'; button.textContent = valueLabel(value);
     button.addEventListener('click', () => commitDecision(laneIndex, value));
     $('reason-options').append(button);
   });
@@ -378,7 +382,7 @@ function commitDecision(laneIndex, value) {
   state.tension = false;
   state.intentAway = false;
   state.feedbackMode = '';
-  state.decisions.push({ stage: stepIndex, lane: laneIndex, recommended: plans.recommended, accepted, value, title: choice.title, benefit: choice.benefit, cost: choice.cost, x: state.player.x, y: state.player.y, plan: state.plan });
+  state.decisions.push({ stage: stepIndex, lane: laneIndex, recommended: plans.recommended, accepted, value, valueLabel: valueLabel(value), title: choice.title, benefit: choice.benefit, cost: choice.cost, x: state.player.x, y: state.player.y, plan: state.plan });
   state.lastForkY = LANES[laneIndex];
   state.stage++;
   state.phase = state.stage === STAGE_COUNT ? 'finish' : 'walking';
@@ -404,7 +408,7 @@ function finishGame() {
   $('choice-stats').replaceChildren();
   Object.entries(counts).forEach(([value, count]) => {
     const row = document.createElement('div'); row.className = 'stat-row';
-    const name = document.createElement('span'); name.textContent = value;
+    const name = document.createElement('span'); name.textContent = valueLabel(value);
     const amount = document.createElement('strong'); amount.textContent = `${count}회`;
     row.append(name, amount); $('choice-stats').append(row);
   });
@@ -429,7 +433,7 @@ async function loadResolution() {
     if (typeof window.previewResolution === 'function') result = window.previewResolution(run.topic, run.decisions);
     else {
       const response = await fetch('/api/plan', {method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-        body:JSON.stringify({mode:'resolution',messages:chatTurns.length ? chatTurns : [run.topic.question],decisions:run.decisions.map(({title,value,benefit,cost})=>({title,value,benefit,cost}))})});
+        body:JSON.stringify({mode:'resolution',messages:chatTurns.length ? chatTurns : [run.topic.question],decisions:run.decisions.map(({title,value,valueLabel,benefit,cost})=>({title,value,valueLabel,benefit,cost}))})});
       if (!response.ok) throw new Error('resolution unavailable');
       result = (await response.json()).resolution;
     }
@@ -656,6 +660,7 @@ function resetIntro() {
   $('concern-input').value = '';
   $('concern-input').disabled = false;
   $('intro-title').classList.remove('compact');
+  $('intro').classList.add('chat-start');
   showScreen('intro');
   $('concern-input').focus();
 }
@@ -678,6 +683,7 @@ $('concern-form').addEventListener('submit', async event => {
   const turns = [...chatTurns, message];
   chatMessage(message, 'user');
   $('intro-title').classList.add('compact');
+  $('intro').classList.remove('chat-start');
   $('walk-ready').classList.add('hidden');
   $('start-button').disabled = true;
   generatedTopic = null;
