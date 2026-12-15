@@ -1,5 +1,5 @@
 const STAGE_COUNT = 5;
-const GATE_X = i => 690 + i * 750;
+const GATE_X = i => 690 + i * 950;
 const LANES = [132, 290, 448];
 const RECOMMENDED_COLOR = '#dcef93';
 const OTHER_COLORS = ['#f3c082', '#e9b8a0', '#ee987e'];
@@ -89,8 +89,8 @@ function startGame(topic, priority) {
     topic, priority, plan: '아직 선택하지 않았습니다', destinationY: 290,
     stage: 0, phase: 'walking', player: { x: 120, y: 290 },
     trail: [{ x: 120, y: 290 }], trailSvgPath: '', decisions: [], lastForkY: 290, visitedChoiceIndex: -1,
-    dogMood: 'calm', tension: false, intentAway: false, feedbackMode: '',
-    dog: { x: 195, y: 290, pose: 'walking', refusalTime: 0 },
+    moveSpeed: 220, dogMood: 'calm', tension: false, intentAway: false, feedbackMode: '',
+    dog: { x: 195, y: 290, pose: 'walking', resistance: 0, humanX: 120, humanY: 290 },
     hint: 'D를 눌러 갈림길로 걸어가세요 →'
   };
   keys.clear(); previousTime = 0;
@@ -104,9 +104,43 @@ function startGame(topic, priority) {
   updateHUD();
   showScreen('game');
   resizeCanvas();
+  showRecommendation();
   canvas.focus?.();
   requestAnimationFrame(frame);
 }
+
+function positionRecommendation() {
+  if (!state?.recommendationOpen) return;
+  const card = $('plan-composer');
+  const questionHeight = $('recommendation-question').offsetHeight || 0;
+  const offset = canvas.offsetTop + canvas.offsetHeight / 2 - card.offsetTop - card.offsetHeight / 2 + questionHeight / 2;
+  card.setAttribute('style', `transform:translateY(${offset}px)`);
+}
+
+function showRecommendation() {
+  state.recommendationOpen = state.stage < STAGE_COUNT;
+  $('plan-composer').classList.toggle('is-centered', state.recommendationOpen);
+  $('game').classList.toggle('recommendation-reading', state.recommendationOpen);
+  $('recommendation-confirm').disabled = !state.recommendationOpen;
+  $('recommendation-question').setAttribute('aria-hidden', String(!state.recommendationOpen));
+  if (state.recommendationOpen) positionRecommendation();
+  else $('plan-composer').removeAttribute('style');
+}
+
+function dockRecommendation() {
+  if (!state?.recommendationOpen) return;
+  state.recommendationOpen = false;
+  $('plan-composer').classList.remove('is-centered');
+  $('game').classList.remove('recommendation-reading');
+  $('plan-composer').removeAttribute('style');
+  $('recommendation-confirm').disabled = true;
+  $('recommendation-question').setAttribute('aria-hidden', 'true');
+}
+
+$('recommendation-confirm').addEventListener('click', () => {
+  dockRecommendation();
+  canvas.focus?.();
+});
 
 function updateHUD() {
   if (!state) return;
@@ -125,6 +159,7 @@ function updateHUD() {
     $('stage-number').textContent = `CROSSROAD ${String(stage + 1).padStart(2, '0')}`;
     $('stage-title').textContent = step.title;
     $('stage-prompt').textContent = step.prompt;
+    $('recommendation-question').textContent = step.prompt;
     $('stage-plans').replaceChildren();
     plans.options.forEach((choice, index) => {
       const item = document.createElement('li');
@@ -156,9 +191,9 @@ function updateDogFeedback() {
   state.feedbackMode = mode;
   $('dog-message').classList.toggle('refusing', mode === 'refusing' || mode === 'reluctant');
   $('dog-feedback').textContent = mode === 'refusing'
-    ? '강아지가 잠시 멈춰 섰어요.'
+    ? '강아지가 AI 추천 길로 줄을 당겨요.'
     : mode === 'reluctant'
-      ? '강아지가 다시 일어났어요.'
+      ? '강아지가 선택한 길을 따라와요.'
       : '';
 }
 
@@ -169,6 +204,7 @@ function resizeCanvas() {
   canvas.width = Math.round(rect.width * ratio);
   canvas.height = Math.round(rect.height * ratio);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  positionRecommendation();
 }
 
 function getScale() {
@@ -217,27 +253,20 @@ function updateVisitedChoice() {
 function updateDogPosition(dt) {
   const dog = state.dog;
   const human = state.player;
-  if (state.phase === 'walking' && state.tension) {
-    if (dog.pose === 'walking') dog.refusalTime = 0;
-    dog.refusalTime += dt;
-    dog.pose = dog.refusalTime < .55 ? 'stopped' : 'lying';
-    const gapX = human.x - dog.x;
-    const gapY = human.y - dog.y;
-    const gap = Math.hypot(gapX, gapY);
-    if (gap > 155) {
-      dog.x += gapX / gap * (gap - 155);
-      dog.y += gapY / gap * (gap - 155);
-    }
-    return;
-  }
+  // Ease into resistance without freezing or snapping to the leash limit.
+  const resisting = state.phase === 'walking' && state.tension ? 1 : 0;
+  dog.resistance += (resisting - dog.resistance) * (1 - Math.exp(-dt / .6));
   dog.pose = 'walking';
-  dog.refusalTime = 0;
+  // Carry the companion with the player; smooth only its relative preference.
+  dog.x += (human.x - (dog.humanX ?? human.x)) * (1 - dog.resistance);
+  dog.y += (human.y - (dog.humanY ?? human.y)) * (1 - dog.resistance);
+  dog.humanX = human.x; dog.humanY = human.y;
   const aiY = state.stage < STAGE_COUNT ? LANES[recommendedFor(state.stage)] : state.destinationY;
   const toward = state.stage < STAGE_COUNT
     ? Math.max(0, Math.min(1, (human.x - (GATE_X(state.stage) - 370)) / 300)) : 1;
-  const targetX = human.x + 75;
+  const targetX = human.x + 75 - dog.resistance * 100;
   const targetY = human.y + (aiY - human.y) * toward * .78;
-  const follow = Math.min(1, dt * 7);
+  const follow = 1 - Math.exp(-dt * (7 - dog.resistance * 4));
   dog.x += (targetX - dog.x) * follow;
   dog.y += (targetY - dog.y) * follow;
 }
@@ -255,6 +284,9 @@ function updateMovement(dt) {
   const p = state.player;
   let dx = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
   let dy = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
+  if (dx || dy) dockRecommendation();
+  // Let the player read the centered recommendation before the dog sets off.
+  if (state.recommendationOpen) return;
   let nearFork = false;
   if (state.phase === 'walking') {
     const gate = GATE_X(state.stage);
@@ -266,16 +298,23 @@ function updateMovement(dt) {
     state.tension = nearFork && state.intentAway && Math.abs(p.y - aiY) > 68;
     if (Math.abs(p.y - aiY) <= 45) state.intentAway = false;
     if (nearFork && !state.intentAway && (Math.abs(p.y - aiY) <= 68 || (dy && Math.sign(dy) === Math.sign(aiY - p.y)))) state.dogMood = 'calm';
-    if (nearFork && !state.tension && Math.abs(p.y - aiY) > 4) p.y += Math.sign(aiY - p.y) * 30 * dt;
+    // A persistent pull remains weaker than deliberate player input.
+    const gap = aiY - p.y;
+    const pullY = nearFork ? Math.sign(gap) * Math.min(Math.abs(gap), 65 * dt) : 0;
+    p.y += pullY;
+    const pullX = state.tension ? 24 : 65;
+    p.x += pullX * dt;
+    if (!dx && !dy && nearFork && Math.abs(aiY - p.y) > 45) p.x = Math.min(p.x, gate - 7);
     updateDogFeedback();
     if (state.tension || nearFork) {
-      state.hint = state.tension ? '강아지가 멈춰 버팁니다 · 이동이 느려집니다' : 'AI 추천 길 · 속도가 빨라집니다';
+      state.hint = state.tension ? '강아지가 추천 길로 당겨요 · 다른 길은 방향키를 계속 눌러 선택하세요' : '강아지가 AI 추천 길로 이끌고 있어요';
       $('movement-hint').textContent = state.hint;
     }
   }
-  if (!dx && !dy) { updateDogPosition(dt); recordTrail(); updateVisitedChoice(); return; }
-  const norm = Math.hypot(dx, dy); dx /= norm; dy /= norm;
-  const speed = state.tension ? (state.dog.refusalTime < .55 ? 0 : 105) : nearFork ? 340 : 220;
+  const targetSpeed = state.tension ? 105 : nearFork ? 340 : 220;
+  state.moveSpeed += (targetSpeed - state.moveSpeed) * (1 - Math.exp(-dt / .45));
+  const norm = Math.hypot(dx, dy) || 1; dx /= norm; dy /= norm;
+  const speed = state.moveSpeed;
   p.y = Math.max(55, Math.min(525, p.y + dy * speed * dt));
   p.x = Math.max(80, p.x + dx * speed * dt);
   updateDogPosition(dt);
@@ -314,18 +353,16 @@ function choosePath(laneIndex) {
   const choice = plans.options[laneIndex];
   const accepted = laneIndex === plans.recommended;
   $('decision-title').textContent = choice.title;
-  $('decision-description').textContent = `좋은 점: ${choice.benefit} 감수할 점: ${choice.cost}`;
-  if (!accepted) state.dog.pose = 'lying';
   $('reason-options').replaceChildren();
-  choice.values.forEach(value => {
+  VALUES.forEach(value => {
     const button = document.createElement('button');
-    button.type = 'button'; button.textContent = `가장 중요한 것: ${value}`;
+    button.type = 'button'; button.textContent = value;
     button.addEventListener('click', () => commitDecision(laneIndex, value));
     $('reason-options').append(button);
   });
   $('decision-overlay').classList.toggle('rejected', !accepted);
   $('decision-overlay').classList.remove('hidden');
-  document.querySelector('.decision-panel').focus();
+  $('decision-question').focus();
   playTone(520);
 }
 
@@ -350,6 +387,7 @@ function commitDecision(laneIndex, value) {
   state.hint = state.phase === 'finish' ? '마지막 목적지의 깃발까지 걸어가세요 →' : '다음 갈림길로 걸어가세요 →';
   $('decision-overlay').classList.add('hidden');
   updateHUD();
+  showRecommendation();
   recordTrail();
   updateVisitedChoice();
 }
@@ -370,18 +408,51 @@ function finishGame() {
     const amount = document.createElement('strong'); amount.textContent = `${count}회`;
     row.append(name, amount); $('choice-stats').append(row);
   });
-  const review = $('decision-review-list'); review.replaceChildren();
-  state.decisions.forEach((decision, index) => {
-    const item = document.createElement('article'); item.className = 'review-item';
-    const heading = document.createElement('strong'); heading.textContent = `${index + 1}. ${decision.title}`;
-    const value = document.createElement('span'); value.textContent = `중요하게 여긴 것 · ${decision.value}`;
-    const benefit = document.createElement('p'); benefit.textContent = `기대할 수 있는 점: ${decision.benefit}`;
-    const cost = document.createElement('p'); cost.textContent = `감수할 점: ${decision.cost}`;
-    item.append(heading, value, benefit, cost); review.append(item);
-  });
+  loadResolution();
   renderPathGraph();
   showScreen('ending');
   playTone(700);
+}
+
+async function loadResolution() {
+  const run = state;
+  if (!run || run.resolutionLoading) return;
+  const container = $('decision-review-list');
+  const message = document.createElement('p'); message.className = 'resolution-status';
+  message.textContent = '처음의 고민과 선택을 바탕으로 실행 계획을 정리하고 있어요…';
+  container.replaceChildren(message);
+  run.resolutionLoading = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 60000);
+  try {
+    let result;
+    if (typeof window.previewResolution === 'function') result = window.previewResolution(run.topic, run.decisions);
+    else {
+      const response = await fetch('/api/plan', {method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
+        body:JSON.stringify({mode:'resolution',messages:chatTurns.length ? chatTurns : [run.topic.question],decisions:run.decisions.map(({title,value,benefit,cost})=>({title,value,benefit,cost}))})});
+      if (!response.ok) throw new Error('resolution unavailable');
+      result = (await response.json()).resolution;
+    }
+    if (state !== run) return;
+    if (!result || typeof result.overview !== 'string' || typeof result.checkIn !== 'string' || !Array.isArray(result.actions) || result.actions.length !== 3 || result.actions.some(a=>!a || ['when','title','how','done'].some(k=>typeof a[k] !== 'string'))) throw new Error('invalid resolution');
+    container.replaceChildren();
+    const intro = document.createElement('p'); intro.className = 'resolution-overview'; intro.textContent = result.overview; container.append(intro);
+    result.actions.forEach(action => {
+      const card = document.createElement('article'); card.className = 'resolution-step';
+      const when = document.createElement('span'); when.className = 'resolution-when'; when.textContent = action.when;
+      const title = document.createElement('h3'); title.textContent = action.title;
+      const how = document.createElement('p'); how.textContent = action.how;
+      const done = document.createElement('p'); done.className = 'resolution-done'; done.textContent = `완료 기준 · ${action.done}`;
+      card.append(when,title,how,done); container.append(card);
+    });
+    const check = document.createElement('p'); check.className = 'resolution-check'; check.textContent = result.checkIn; container.append(check);
+  } catch (_) {
+    if (state !== run) return;
+    message.textContent = '실행 계획을 불러오지 못했어요. 선택 기록은 유지됩니다.';
+    container.replaceChildren(message);
+    const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '계획 다시 만들기'; retry.className = 'primary-button';
+    retry.addEventListener('click', loadResolution); container.append(retry);
+  } finally { clearTimeout(timeout); run.resolutionLoading = false; }
 }
 
 function svg(tag, attrs = {}) {
@@ -451,6 +522,7 @@ function drawGame(time) {
     ctx.strokeStyle = '#eef3a8b9'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
   }
   const dog = state.dog;
+  const dogColor = state.tension ? '#cf786b' : '#dcef93';
   const dogX = px(dog.x);
   const dogY = dog.y + (dog.pose === 'walking' ? Math.sin(time * 7) * 3 : 0);
   const humanX = px(state.player.x), humanY = state.player.y;
@@ -460,12 +532,12 @@ function drawGame(time) {
   ctx.fillStyle = '#ee987e'; ctx.beginPath(); ctx.arc(humanX, humanY, 17, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#243c3d'; ctx.beginPath(); ctx.arc(humanX, humanY - 5, 8, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#14262944'; ctx.beginPath(); ctx.ellipse(dogX, dogY + 19, dog.pose === 'lying' ? 35 : 24, 5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#dcef93';
+  ctx.fillStyle = dogColor;
   if (dog.pose === 'lying') {
     ctx.beginPath(); ctx.ellipse(dogX - 7, dogY + 7, 29, 11, 0, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(dogX + 23, dogY + 3, 12, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.moveTo(dogX + 18, dogY - 6); ctx.lineTo(dogX + 13, dogY - 18); ctx.lineTo(dogX + 29, dogY - 6); ctx.fill();
-    ctx.strokeStyle = '#dcef93'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.strokeStyle = dogColor; ctx.lineWidth = 5; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(dogX - 30, dogY + 8); ctx.lineTo(dogX - 44, dogY + 4); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(dogX - 20, dogY + 14); ctx.lineTo(dogX - 27, dogY + 18); ctx.moveTo(dogX + 4, dogY + 14); ctx.lineTo(dogX + 11, dogY + 18); ctx.stroke();
     ctx.strokeStyle = '#29483b'; ctx.lineWidth = 2;
@@ -481,6 +553,16 @@ function drawGame(time) {
     ctx.beginPath(); ctx.moveTo(dogX + 6, dogY - 12); ctx.lineTo(dogX + 15, dogY - 23); ctx.lineTo(dogX + 17, dogY - 7); ctx.fill();
     ctx.fillStyle = '#29483b'; ctx.beginPath(); ctx.arc(dogX + 7, dogY - 2, 2, 0, Math.PI * 2); ctx.fill();
   }
+  if (state.tension) {
+    // A slanted brow over the visible eye, and an unframed exclamation mark.
+    ctx.strokeStyle = '#48332f'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(dogX + 1, dogY - 10);
+    ctx.lineTo(dogX + 12, dogY - 6); ctx.stroke();
+    ctx.fillStyle = '#e8a08b'; ctx.font = 'bold 30px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('!', dogX + 4, dogY - 43);
+  }
+
   ctx.restore();
 }
 

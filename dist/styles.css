@@ -166,3 +166,43 @@
 .plan-composer .dog-message.refusing{background:#e8edde;border-color:#8ca68a}
 .play-footer{padding-top:14px}
 @media(max-width:600px){.plan-composer .dog-message{padding:15px;gap:12px;align-items:flex-start}.recommendation-symbol{width:34px;height:34px;font-size:21px}.recommendation-copy{grid-template-columns:1fr;gap:7px}.recommendation-label{justify-self:start;font-size:11px}#dog-recommendation-title{font-size:17px}.plan-composer #dog-recommendation{font-size:14px}}
+
+/* Keep the value question prominent and all values available at once. */
+.decision-panel .chosen-plan{font-size:16px;line-height:1.5;color:#607167;margin:0 0 14px}
+.decision-panel .reason-heading{font-size:clamp(24px,4.5vw,30px);line-height:1.4;letter-spacing:-.04em;margin:0 0 24px;text-wrap:balance;outline:none}
+.reason-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.reason-options button{text-align:center;font-size:18px;padding:18px 12px}
+.reason-options button:focus-visible{outline:3px solid #577451;outline-offset:3px}
+
+.plan-composer{position:relative;max-width:680px;align-self:center;z-index:3;transition:transform .65s cubic-bezier(.22,1,.36,1)}
+.plan-composer.is-centered{transition:none}
+.plan-composer.is-centered .dog-message{box-shadow:0 20px 60px #07151777}
+.recommendation-confirm{position:absolute;top:calc(100% + 12px);right:0;padding:11px 30px;border:0;border-radius:12px;background:#dcef93;color:#24382b;font-size:16px;font-weight:800;opacity:0;visibility:hidden;pointer-events:none}
+.is-centered .recommendation-confirm{opacity:1;visibility:visible;pointer-events:auto}
+@media(prefers-reduced-motion:reduce){.plan-composer{transition:none}}
+
+.decision-panel{width:min(560px,100%);word-break:keep-all;overflow-wrap:break-word}
+.decision-panel .reason-heading{font-size:clamp(24px,4.5vw,30px);line-height:1.5;letter-spacing:-.025em;word-break:keep-all;overflow-wrap:break-word;text-wrap:balance}
+.chosen-plan,.reason-options button,.recommendation-copy,.stage-card{word-break:keep-all;overflow-wrap:break-word}
+.plan-composer #dog-recommendation,.plan-composer #dog-recommendation-title{overflow-wrap:break-word;word-break:keep-all}
+
+.recommendation-question{position:absolute;bottom:calc(100% + 18px);left:0;width:100%;margin:0;padding:18px 22px;border-radius:16px;background:#172e33f5;color:#f0f4e8;font-size:clamp(24px,3vw,32px);font-weight:800;line-height:1.45;letter-spacing:-.025em;word-break:keep-all;overflow-wrap:break-word;text-wrap:balance;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s,visibility .18s}
+.is-centered .recommendation-question{opacity:1;visibility:visible}
+.decision-panel .chosen-plan{font-size:clamp(24px,4.5vw,30px);font-weight:800;line-height:1.5;letter-spacing:-.025em;color:#a45242;margin:0 0 18px;text-wrap:balance}
+
+.play-area::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;backdrop-filter:blur(4px);background:#10252b35;opacity:0;transition:opacity .3s}
+.recommendation-reading .play-area::after{opacity:1}
+.game-sidebar{transition:filter .3s}
+.recommendation-reading .game-sidebar{filter:blur(3px)}
+
+@media(prefers-reduced-motion:reduce){.play-area::after,.game-sidebar{transition:none}}
+
+#decision-review-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.resolution-overview,.resolution-check,.resolution-status{grid-column:1/-1;font-size:16px;line-height:1.8;margin:0;word-break:keep-all;overflow-wrap:break-word;color:#c8d9cf}
+.resolution-step{padding:22px;border:1px solid #4d655b;border-radius:15px;background:#21352f;word-break:keep-all;overflow-wrap:break-word}
+.resolution-when{font-size:14px;color:#dcef93;font-weight:800}
+.resolution-step h3{font-size:21px;line-height:1.45;margin:12px 0}
+.resolution-step p{font-size:15px;line-height:1.8;color:#d2dfd7;margin:0}
+.resolution-step .resolution-done{font-size:14px;color:#afc4b3;border-top:1px solid #4d655b;padding-top:12px;margin-top:16px}
+.resolution-check{padding:14px 18px;background:#dcef930d;border-radius:12px}
+@media(max-width:760px){#decision-review-list{grid-template-columns:1fr}}

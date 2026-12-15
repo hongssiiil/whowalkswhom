@@ -56,6 +56,7 @@
             </svg>
           </div>
           <aside id="plan-composer" class="plan-composer" aria-label="AI 추천과 이유">
+            <h2 id="recommendation-question" class="recommendation-question" aria-hidden="true"></h2>
             <div id="dog-message" class="dog-message">
               <span class="recommendation-symbol" aria-hidden="true">✦</span>
               <div class="recommendation-copy">
@@ -65,23 +66,24 @@
                 <small id="dog-feedback" aria-live="polite"></small>
               </div>
             </div>
+            <button id="recommendation-confirm" class="recommendation-confirm" type="button">확인</button>
           </aside>
           <div class="play-footer"><div class="legend"><span><i class="legend-ai"></i> AI가 추천한 길</span><span><i class="legend-origin"></i> 다른 가능성</span><span><i class="legend-revise"></i> 강아지의 버티기</span></div><span id="movement-hint">D를 눌러 갈림길로 걸어가세요 →</span></div>
         </div>
       </div>
-      <div id="decision-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="decision-title">
-        <div class="decision-panel" tabindex="-1"><p class="eyebrow">YOUR CHOICE</p><h2 id="decision-title"></h2><p id="decision-description"></p><p class="reason-heading">이 선택에서 무엇을 가장 중요하게 여기나요?</p><div id="reason-options" class="reason-options"></div></div>
+      <div id="decision-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="decision-question">
+        <div class="decision-panel" tabindex="-1"><p id="decision-title" class="chosen-plan"></p><h2 id="decision-question" class="reason-heading" tabindex="-1">이 선택에서 무엇을 가장 중요하게 여기나요?</h2><div id="reason-options" class="reason-options"></div></div>
       </div>
     </section>
 
     <section id="ending" class="screen ending-screen hidden" aria-labelledby="ending-title">
       <div class="ending-shell"><div class="ending-header"><span class="eyebrow">THE WALK IS COMPLETE</span><span>WHO WALKS WHOM?</span></div><h1 id="ending-title">길은 여기까지 이어졌습니다.<br><em>무엇을 지키며 걸었나요?</em></h1><p class="ending-lead">이 선은 정답이나 점수가 아닙니다. 다섯 번의 갈림길에서 당신이 직접 움직인 흔적입니다.</p>
-        <div class="ending-grid"><div class="chart-card"><div class="card-heading"><div><span>01 / THE PATH</span><h2>YOUR DECISION PATH</h2></div><span id="ending-topic"></span></div><svg id="path-graph" viewBox="0 0 800 390" role="img" aria-label="플레이어가 걸어온 경로 그래프"></svg><div class="chart-note"><span id="graph-x-axis"></span><span id="graph-y-axis"></span></div></div><div class="summary-card"><span>02 / WHAT MATTERED</span><h2>무엇을 중요하게 여겼나요?</h2><div id="choice-stats" class="choice-stats"></div><div class="summary-goals"><p><span>처음의 고민</span><strong id="ending-original"></strong></p><p><span>마지막 선택</span><strong id="ending-current"></strong></p></div></div></div><div class="decision-review"><h2>다섯 갈림길 돌아보기</h2><div id="decision-review-list"></div></div>
+        <div class="ending-grid"><div class="chart-card"><div class="card-heading"><div><span>01 / THE PATH</span><h2>YOUR DECISION PATH</h2></div><span id="ending-topic"></span></div><svg id="path-graph" viewBox="0 0 800 390" role="img" aria-label="플레이어가 걸어온 경로 그래프"></svg><div class="chart-note"><span id="graph-x-axis"></span><span id="graph-y-axis"></span></div></div><div class="summary-card"><span>02 / WHAT MATTERED</span><h2>무엇을 중요하게 여겼나요?</h2><div id="choice-stats" class="choice-stats"></div><div class="summary-goals"><p><span>처음의 고민</span><strong id="ending-original"></strong></p><p><span>마지막 선택</span><strong id="ending-current"></strong></p></div></div></div><div class="decision-review"><h2>나의 고민을 위한 실행 계획</h2><div id="decision-review-list"></div></div>
         <div class="ending-bottom"><p>같은 상황에서도 중요하게 여기는 것이 달라지면 다른 길을 고를 수 있습니다.</p><button id="restart-button" class="primary-button">다시 산책하기 <span aria-hidden="true">↗</span></button></div>
       </div>
     </section>
   </main>
   <script src="scenarios.js" defer></script>
-  <script src="game.js?v=20261216-compact" defer></script>
+  <script src="game.js?v=20261216-solution" defer></script>
 </body>
 </html>
