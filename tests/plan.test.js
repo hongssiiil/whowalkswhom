@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import handler from '../api/plan.js';
+
+// All API calls are mocked: no credentials or paid network requests are used.
+const values = ['안정', '성장', '자율', '관계'];
+const plan = {
+  summary: '맞춤 계획입니다.', label: '진로', question: '진로가 고민인가요?', initialPriority: '안정',
+  steps: Array.from({ length: 5 }, (_, i) => ({
+    title: `갈림길 ${i + 1}`, prompt: '무엇을 해볼까요?',
+    options: Array.from({ length: 3 }, (_, j) => ({ title: `행동 ${j + 1}`, benefit: '좋은 점', cost: '감수할 점', values: [values[j]] })),
+    recommendations: Object.fromEntries(values.map((v, j) => [v, { option: j % 3, reason: `${v}에 맞는 이유 ${i}` }]))
+  }))
+};
+let requestBody, requestHeaders, requestUrl, calls = 0;
+const success = () => {
+  globalThis.fetch = async (url, req) => {
+    calls++; requestUrl = url; requestHeaders = req.headers; requestBody = JSON.parse(req.body);
+    return { ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [
+      { thought: true, text: 'mock non-answer part' }, { text: JSON.stringify(plan) }
+    ] } }] }) };
+  };
+};
+const run = async (body = { messages: ['진로 고민'] }, overrides = {}) => {
+  let status, data;
+  const res = { setHeader() {}, status(s) { status = s; return this; }, json(d) { data = d; return this; } };
+  await handler({ method: 'POST', headers: { host: 'example.test', origin: 'https://example.test' }, body, ...overrides }, res);
+  return { status, data };
+};
+for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'open_ai_key', 'OPENAI_API_KEY', 'GEMINI_MODEL']) delete process.env[name];
+success();
+assert.equal((await run()).status, 503);
+process.env.OPENAI_API_KEY = 'sk-test-never-forward';
+assert.equal((await run()).status, 503); assert.equal(calls, 0);
+process.env.open_ai_key = ' test-google-key ';
+const valid = await run();
+assert.equal(valid.status, 200);
+assert.equal(requestHeaders['x-goog-api-key'], 'test-google-key');
+assert(!requestHeaders.authorization);
+assert.equal(requestUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+assert(!requestUrl.includes('test-google-key'));
+assert.equal(requestBody.generationConfig.responseMimeType, 'application/json');
+assert.equal(requestBody.generationConfig.responseJsonSchema.properties.steps.minItems, 5);
+assert(requestBody.systemInstruction.parts[0].text.includes('갈림길'));
+assert.equal(requestBody.contents[0].parts[0].text, '진로 고민');
+assert.equal(valid.data.topic.steps.length, 5);
+process.env.GOOGLE_API_KEY = 'google-key'; await run(); assert.equal(requestHeaders['x-goog-api-key'], 'google-key');
+process.env.GEMINI_API_KEY = 'preferred-key'; await run(); assert.equal(requestHeaders['x-goog-api-key'], 'preferred-key');
+process.env.GEMINI_MODEL = 'gemini-custom'; await run(); assert(requestUrl.endsWith('/gemini-custom:generateContent'));
+assert.equal(requestBody.generationConfig.thinkingConfig, undefined);
+process.env.GEMINI_MODEL = '../invalid'; assert.equal((await run()).data.code, 'AI_MODEL_UNAVAILABLE'); delete process.env.GEMINI_MODEL;
+assert.equal((await run({ messages: ['진로 고민', '추가 상황', '두 번째 단계 수정'], previousPlan: valid.data.topic })).status, 200);
+assert.deepEqual(requestBody.contents.map(x => x.role), ['user', 'model', 'user']);
+assert(requestBody.contents[0].parts[0].text.includes('추가 상황'));
+assert.equal(JSON.parse(requestBody.contents[1].parts[0].text).id, 'personal');
+assert.equal(requestBody.contents[2].parts[0].text, '두 번째 단계 수정');
+const before = calls;
+for (const body of [{ messages: [] }, { messages: [' '] }, { messages: ['x'.repeat(2001)] },
+  { messages: ['ok', 'edit'], previousPlan: { ...valid.data.topic, steps: [null, null, null, null, null] } }]) assert.equal((await run(body)).status, 400);
+assert.equal(calls, before);
+assert.equal((await run(undefined, { method: 'GET' })).status, 405);
+assert.equal((await run(undefined, { headers: { host: 'example.test', origin: 'https://wrong.test' } })).status, 403);
+const original = plan.steps; plan.steps = original.slice(0, 4); assert.equal((await run()).status, 502); plan.steps = original;
+plan.steps[0].recommendations['안정'].option = 4; assert.equal((await run()).status, 502); plan.steps[0].recommendations['안정'].option = 0;
+globalThis.fetch = async () => { throw Object.assign(new Error(), { name: 'TimeoutError' }); };
+assert.equal((await run()).data.code, 'UPSTREAM_TIMEOUT');
+const logs = []; const originalError = console.error; console.error = (...args) => logs.push(args);
+for (const [status, error, expected] of [
+  [400, { status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }], message: 'test-sensitive-value' }, 'AI_AUTH_ERROR'],
+  [401, { status: 'UNAUTHENTICATED' }, 'AI_AUTH_ERROR'],
+  [403, { status: 'PERMISSION_DENIED' }, 'AI_ACCESS_DENIED'],
+  [404, { status: 'NOT_FOUND' }, 'AI_MODEL_UNAVAILABLE'],
+  [400, { status: 'FAILED_PRECONDITION' }, 'AI_SETUP_REQUIRED'],
+  [400, { status: 'INVALID_ARGUMENT' }, 'AI_REQUEST_REJECTED'],
+  [402, {}, 'AI_QUOTA_EXCEEDED'],
+  [429, { status: 'RESOURCE_EXHAUSTED' }, 'RATE_LIMITED'],
+  [503, { status: 'UNAVAILABLE' }, 'UPSTREAM_UNAVAILABLE']
+]) {
+  globalThis.fetch = async () => ({ ok: false, status, json: async () => ({ error }) });
+  const result = await run(); assert.equal(result.data.code, expected); assert(!JSON.stringify(result).includes('test-sensitive-value'));
+}
+console.error = originalError; assert(!JSON.stringify(logs).includes('test-sensitive-value')); assert(!JSON.stringify(logs).includes('preferred-key'));
+for (const [body, expected] of [
+  [{ candidates: [{ finishReason: 'MAX_TOKENS' }] }, 'AI_OUTPUT_LIMIT'],
+  [{ candidates: [{ finishReason: 'SAFETY' }] }, 'AI_REFUSED'],
+  [{ promptFeedback: { blockReason: 'SAFETY' } }, 'AI_REFUSED'],
+  [{ candidates: [{ finishReason: 'OTHER' }] }, 'AI_INCOMPLETE'],
+  [{ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'not JSON' }] } }] }, 'AI_INVALID_RESPONSE'],
+  [{ candidates: [] }, 'AI_INVALID_RESPONSE']
+]) { globalThis.fetch = async () => ({ ok: true, json: async () => body }); assert.equal((await run()).data.code, expected); }
+console.log('PASS: Gemini request, key migration, schema, follow-up context, validation and errors');
+
+const html=fs.readFileSync('./dist/index.html','utf8');const js=fs.readFileSync('./dist/game.js','utf8');
+const ids=[...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
+for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert(ids.includes(id),`missing ${id}`);
+class Element {constructor(){this.value='';this.children=[];this.listeners={};this.attrs={};this.classes=new Set();this.classList={add:(...cs)=>cs.forEach(c=>this.classes.add(c)),remove:(...cs)=>cs.forEach(c=>this.classes.delete(c)),contains:c=>this.classes.has(c),toggle:(c,v)=>v?this.classes.add(c):this.classes.delete(c)}}addEventListener(n,f){this.listeners[n]=f}setAttribute(k,v){this.attrs[k]=v}removeAttribute(k){delete this.attrs[k]}replaceChildren(){this.children=[]}append(...xs){this.children.push(...xs)}focus(){}scrollIntoView(){}getContext(){return {setTransform(){}}}getBoundingClientRect(){return {width:900,height:580}}}
+const elements=Object.fromEntries(ids.map(id=>[id,new Element()]));
+let webBody;
+const context=vm.createContext({document:{getElementById:id=>elements[id],createElement:()=>new Element()},window:{addEventListener(){},scrollTo(){},devicePixelRatio:1},requestAnimationFrame(){},AbortController,fetch:async(_,req)=>{webBody=JSON.parse(req.body);return {ok:true,json:async()=>valid.data}},console});
+vm.runInContext(fs.readFileSync('./dist/scenarios.js','utf8')+'\n'+js,context);
+elements['concern-input'].value='진로 고민';await elements['concern-form'].listeners.submit({preventDefault(){}});
+assert.equal(webBody.messages[0],'진로 고민');assert.equal(elements['chat-messages'].children.length,2);assert.equal(elements['start-button'].disabled,false);
+elements['concern-input'].value='두 번째 단계 수정';await elements['concern-form'].listeners.submit({preventDefault(){}});assert.equal(webBody.previousPlan.id,'personal');
+for(const v of values){const rec=vm.runInContext(`plansFor(generatedTopic,0,'${v}')`,context);assert.equal(rec.reason,plan.steps[0].recommendations[v].reason)}
+elements['start-button'].listeners.click();assert.equal(elements['stage-title'].textContent,'갈림길 1');assert.equal(elements['dog-recommendation'].textContent,'안정에 맞는 이유 0');
+elements['new-chat-button'].listeners.click();assert.equal(elements['chat-messages'].children.length,0);assert.equal(elements['start-button'].disabled,true);
+context.fetch=async()=>({ok:false,status:502,json:async()=>({code:'AI_AUTH_ERROR'})});
+elements['concern-input'].value='다시 시도';await elements['concern-form'].listeners.submit({preventDefault(){}});assert(elements['chat-status'].textContent.includes('AI_AUTH_ERROR'));assert.equal(elements['concern-input'].value,'다시 시도');
+console.log('PASS: DOM ids, chat submission, refinement, priority reasons, game start, reset');

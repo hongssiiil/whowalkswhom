@@ -635,13 +635,14 @@ $('concern-form').addEventListener('submit', async event => {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       const messages = {
-        AI_NOT_CONFIGURED: '서버에 API 키가 설정되지 않았어요. Vercel의 Production 환경 변수를 확인한 뒤 재배포해 주세요.',
-        AI_AUTH_ERROR: 'OpenAI API 키 인증에 실패했어요. Vercel에 저장한 키가 올바르고 유효한지 확인해 주세요.',
+        AI_NOT_CONFIGURED: '서버에 Google API 키가 없어요. Vercel Production 환경 변수 GEMINI_API_KEY에 AI Studio 키를 저장한 뒤 재배포해 주세요.',
+        AI_AUTH_ERROR: 'Google Gemini API 키 인증에 실패했어요. Vercel에 저장한 키가 올바르고 유효한지 확인해 주세요.',
         AI_MODEL_UNAVAILABLE: '설정된 AI 모델을 사용할 수 없어요. 모델 이름 또는 API 프로젝트의 모델 접근 권한을 확인해야 해요.',
-        AI_ACCESS_DENIED: 'OpenAI가 이 API 요청의 접근을 거부했어요. API 키와 프로젝트 권한을 확인해야 해요.',
-        AI_QUOTA_EXCEEDED: 'OpenAI API 크레딧 또는 사용 한도가 부족해요. OpenAI API의 결제·사용 한도를 확인해 주세요.',
+        AI_ACCESS_DENIED: 'Google이 API 접근을 거부했어요. AI Studio 키의 API 제한과 프로젝트 권한을 확인해 주세요.',
+        AI_QUOTA_EXCEEDED: 'Google Gemini API 결제 한도에 도달했어요. Google AI Studio의 결제 설정을 확인해 주세요.',
         AI_REQUEST_REJECTED: 'AI 서버가 요청 형식을 거부했어요. 연결 코드의 설정을 확인해야 해요.',
-        RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.',
+        AI_SETUP_REQUIRED: 'Google API 프로젝트 설정을 확인해야 해요. AI Studio에서 이용 지역과 결제 설정을 확인해 주세요.',
+        RATE_LIMITED: 'Gemini API 요청 또는 사용량 한도에 도달했어요. 잠시 후 재시도하거나 Google AI Studio에서 사용 한도를 확인해 주세요.',
         INVALID_INPUT: '입력 길이를 줄여 주세요. 메시지당 2000자, 한 대화에서 총 8000자까지 입력할 수 있어요.',
         UPSTREAM_TIMEOUT: 'AI 응답 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.',
         UPSTREAM_UNAVAILABLE: 'AI 서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',

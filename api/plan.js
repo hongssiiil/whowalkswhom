@@ -55,7 +55,11 @@ export default async function handler(req, res) {
     }
   }
 
-  const apiKey = process.env.OPENAI_API_KEY?.trim() || process.env.open_ai_key?.trim();
+  // Keep Google keys previously saved under the old variable names working.
+  // Never send an identifiable OpenAI key to Google during migration.
+  const legacyKey = [process.env.open_ai_key, process.env.OPENAI_API_KEY]
+    .map(value => value?.trim()).find(value => value && !value.startsWith('sk-'));
+  const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim() || legacyKey;
   if (!apiKey) {
     return res.status(503).json({ code: "AI_NOT_CONFIGURED" });
   }
@@ -78,38 +82,40 @@ export default async function handler(req, res) {
       || messages.join('').length > 8000) {
     return res.status(400).json({ code: 'INVALID_INPUT' });
   }
-  const input = messages.slice(0, -1).map(content => ({ role: 'user', content }));
+  const contents = [];
+  const earlierMessages = messages.slice(0, -1);
+  if (earlierMessages.length) {
+    contents.push({ role: 'user', parts: [{ text: JSON.stringify({ previousUserMessages: earlierMessages }) }] });
+  }
   if (body.previousPlan != null) {
     const previous = body.previousPlan;
-    if (JSON.stringify(previous).length > 24000 || !validPlan({ ...previous, summary: '이전 계획' })) {
+    if (!earlierMessages.length || JSON.stringify(previous).length > 24000 || !validPlan({ ...previous, summary: '이전 계획' })) {
       return res.status(400).json({ code: 'INVALID_INPUT' });
     }
-    input.push({ role: 'assistant', content: JSON.stringify(previous) });
+    contents.push({ role: 'model', parts: [{ text: JSON.stringify(previous) }] });
   }
-  input.push({ role: 'user', content: messages.at(-1) });
+  const latest = { text: messages.at(-1) };
+  if (contents.at(-1)?.role === 'user') contents.at(-1).parts.push(latest);
+  else contents.push({ role: 'user', parts: [latest] });
 
+  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
+  if (!/^[a-zA-Z0-9._-]+$/.test(model)) return res.status(503).json({ code: 'AI_MODEL_UNAVAILABLE' });
   let upstream;
   try {
-    upstream = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
+    upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
       headers: {
-        authorization: `Bearer ${apiKey}`,
-        "content-type": "application/json",
+        'x-goog-api-key': apiKey,
+        'content-type': 'application/json',
       },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL?.trim() || "gpt-6-luna",
-        reasoning: { effort: "low" },
-        store: false,
-        instructions,
-        input,
-        max_output_tokens: 12000,
-        text: {
-          format: {
-            type: "json_schema",
-            name: "personal_plan",
-            strict: true,
-            schema: planSchema,
-          },
+        systemInstruction: { parts: [{ text: instructions }] },
+        contents,
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseJsonSchema: planSchema,
+          maxOutputTokens: 12000,
+          ...(/^gemini-[34]/.test(model) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
         },
       }),
       signal: AbortSignal.timeout(55_000),
@@ -120,16 +126,18 @@ export default async function handler(req, res) {
 
   if (!upstream.ok) {
     const failure = await upstream.json().catch(() => ({}));
-    const upstreamCode = failure?.error?.code;
-    const upstreamType = failure?.error?.type;
+    const upstreamCode = failure?.error?.status;
+    const details = Array.isArray(failure?.error?.details) ? failure.error.details : [];
+    const reasons = details.map(detail => detail?.reason).filter(reason => typeof reason === 'string');
     let code = 'UPSTREAM_UNAVAILABLE';
-    if (upstream.status === 401) code = 'AI_AUTH_ERROR';
-    else if (upstreamCode === 'model_not_found' || upstream.status === 404) code = 'AI_MODEL_UNAVAILABLE';
+    if (upstream.status === 401 || upstreamCode === 'UNAUTHENTICATED'
+        || reasons.some(reason => ['API_KEY_INVALID', 'API_KEY_EXPIRED'].includes(reason))) code = 'AI_AUTH_ERROR';
+    else if (upstream.status === 404) code = 'AI_MODEL_UNAVAILABLE';
     else if (upstream.status === 403) code = 'AI_ACCESS_DENIED';
-    else if (upstream.status === 429) {
-      const quotaCodes = ['insufficient_quota', 'credit_balance_exhausted', 'billing_hard_limit_reached', 'organization_spend_limit_exceeded', 'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded', 'organization_usage_limit_exceeded'];
-      code = quotaCodes.includes(upstreamCode) || upstreamType === 'insufficient_quota' ? 'AI_QUOTA_EXCEEDED' : 'RATE_LIMITED';
-    } else if (upstream.status === 400 || upstream.status === 422) code = 'AI_REQUEST_REJECTED';
+    else if (upstream.status === 402) code = 'AI_QUOTA_EXCEEDED';
+    else if (upstream.status === 429) code = 'RATE_LIMITED';
+    else if (upstreamCode === 'FAILED_PRECONDITION') code = 'AI_SETUP_REQUIRED';
+    else if (upstream.status === 400 || upstream.status === 422) code = 'AI_REQUEST_REJECTED';
     // Log only bounded metadata, never the key, user input or upstream error message.
     const safe = value => typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,100}$/.test(value) ? value : undefined;
     console.error('plan_api_error', { code, status: upstream.status, upstreamCode: safe(upstreamCode), requestId: safe(upstream.headers?.get('x-request-id')) });
@@ -140,14 +148,16 @@ export default async function handler(req, res) {
   try { result = await upstream.json(); }
   catch { return res.status(502).json({ code: "AI_INVALID_RESPONSE" }); }
 
-  if (result?.status === 'incomplete') {
-    const code = result.incomplete_details?.reason === 'max_output_tokens' ? 'AI_OUTPUT_LIMIT' : 'AI_INCOMPLETE';
-    return res.status(502).json({ code });
+  const candidate = Array.isArray(result?.candidates) ? result.candidates[0] : undefined;
+  const blockReason = result?.promptFeedback?.blockReason;
+  if ((blockReason && blockReason !== 'BLOCK_REASON_UNSPECIFIED')
+      || ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY'].includes(candidate?.finishReason)) {
+    return res.status(422).json({ code: 'AI_REFUSED' });
   }
-  const content = (Array.isArray(result?.output) ? result.output : [])
-    .flatMap(item => Array.isArray(item?.content) ? item.content : []);
-  if (content.some(item => item?.type === 'refusal')) return res.status(422).json({ code: 'AI_REFUSED' });
-  const outputText = content.filter(item => item?.type === 'output_text').map(item => item.text).join('');
+  if (candidate?.finishReason === 'MAX_TOKENS') return res.status(502).json({ code: 'AI_OUTPUT_LIMIT' });
+  if (candidate?.finishReason && candidate.finishReason !== 'STOP') return res.status(502).json({ code: 'AI_INCOMPLETE' });
+  const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+  const outputText = parts.filter(part => part && !part.thought && typeof part.text === 'string').map(part => part.text).join('');
   if (!outputText) return res.status(502).json({ code: 'AI_INVALID_RESPONSE' });
 
   try {
