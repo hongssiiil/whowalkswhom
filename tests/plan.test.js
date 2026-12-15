@@ -16,6 +16,7 @@ const plan = {
 let requestBody, requestHeaders, requestUrl, calls = 0;
 const success = () => {
   globalThis.fetch = async (url, req) => {
+    if (url.includes('/models?')) return { ok: true, status: 200, json: async () => ({ models: [{ name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] }) };
     calls++; requestUrl = url; requestHeaders = req.headers; requestBody = JSON.parse(req.body);
     return { ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [
       { thought: true, text: 'mock non-answer part' }, { text: JSON.stringify(plan) }
@@ -38,10 +39,11 @@ const valid = await run();
 assert.equal(valid.status, 200);
 assert.equal(requestHeaders['x-goog-api-key'], 'test-google-key');
 assert(!requestHeaders.authorization);
-assert.equal(requestUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+assert.equal(requestUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
 assert(!requestUrl.includes('test-google-key'));
 assert.equal(requestBody.generationConfig.responseMimeType, 'application/json');
-assert.equal(requestBody.generationConfig.responseJsonSchema.properties.steps.minItems, 5);
+assert.equal(requestBody.generationConfig.responseJsonSchema.properties.steps.minItems, undefined);
+assert.equal(requestBody.generationConfig.responseJsonSchema.properties.steps.items.type, 'object');
 assert(requestBody.systemInstruction.parts[0].text.includes('갈림길'));
 assert.equal(requestBody.contents[0].parts[0].text, '진로 고민');
 assert.equal(valid.data.topic.steps.length, 5);
@@ -90,6 +92,20 @@ for (const [body, expected] of [
   [{ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'not JSON' }] } }] }, 'AI_INVALID_RESPONSE'],
   [{ candidates: [] }, 'AI_INVALID_RESPONSE']
 ]) { globalThis.fetch = async () => ({ ok: true, json: async () => body }); assert.equal((await run()).data.code, expected); }
+let diagnosticCalls = 0;
+globalThis.fetch = async (url, req) => {
+  if (url.includes('/models?')) return { ok: true, status: 200, json: async () => ({ models: [{ name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }] }) };
+  const body = JSON.parse(req.body); diagnosticCalls++;
+  if (body.contents[0].parts[0].text === 'Reply with OK.') return { ok: true, status: 200, json: async () => ({ candidates: [] }) };
+  return { ok: false, status: 503, json: async () => ({ error: { status: 'UNAVAILABLE', message: 'Schema processing unavailable' } }) };
+};
+const diagnosticResult = await run();
+assert.equal(diagnosticCalls, 4);
+assert.equal(diagnosticResult.data.code, 'AI_PLAN_REQUEST_FAILED');
+assert.equal(diagnosticResult.data.diagnostics.minimalStatus, 200);
+assert.equal(diagnosticResult.data.diagnostics.modelListStatus, 200);
+assert.equal(diagnosticResult.data.diagnostics.reason, 'SCHEMA');
+assert(!JSON.stringify(diagnosticResult).includes('preferred-key'));
 console.log('PASS: Gemini request, key migration, schema, follow-up context, validation and errors');
 
 const html=fs.readFileSync('./dist/index.html','utf8');const js=fs.readFileSync('./dist/game.js','utf8');

@@ -647,6 +647,7 @@ $('concern-form').addEventListener('submit', async event => {
         UPSTREAM_TIMEOUT: 'AI 응답 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.',
         AI_KEY_FORMAT_ERROR: '저장된 API 키에 공백·줄바꿈·한글 등 사용할 수 없는 문자가 있어요. Google AI Studio에서 키 전체를 다시 복사해 저장해 주세요.',
         AI_SERVICE_BUSY: 'Google Gemini 서버가 일시적으로 요청을 처리하지 못했어요. 자동 재시도 후에도 실패했으니 잠시 뒤 다시 시도해 주세요.',
+        AI_PLAN_REQUEST_FAILED: 'Google의 짧은 테스트 요청은 성공했지만 계획 생성 요청은 실패했어요. 계획 생성 형식을 추가 확인해야 해요.',
         AI_SERVICE_ERROR: 'Google Gemini 서버가 오류를 반환했어요. 잠시 뒤 다시 시도해 주세요.',
         AI_DNS_ERROR: 'Vercel 서버에서 Google API 주소를 찾지 못했어요. 서버 연결 설정 확인이 필요해요.',
         AI_TLS_ERROR: 'Vercel 서버와 Google 사이의 보안 연결에 실패했어요. 서버 연결 설정 확인이 필요해요.',
@@ -665,7 +666,10 @@ $('concern-form').addEventListener('submit', async event => {
         : [502, 503, 504].includes(response.status) ? '서버 실행 중 오류가 발생했어요. Vercel 실행 로그 확인이 필요해요.'
         : '계획 요청을 처리하지 못했어요.';
       const upstream = Number.isInteger(data.upstreamStatus) && data.upstreamStatus >= 400 && data.upstreamStatus <= 599 ? ` / Google HTTP ${data.upstreamStatus}` : '';
-      throw new Error(`${messages[code] || fallback} (${code}${upstream})`);
+      const info = data.diagnostics;
+      const diagnostic = info && /^gemini-[a-z0-9.-]+$/.test(info.model)
+        ? ` 모델 ${info.model} · 모델 목록 ${Number.isInteger(info.modelListStatus) ? info.modelListStatus : '연결 실패'} · 단순 요청 ${Number.isInteger(info.minimalStatus) ? info.minimalStatus : '시간 초과/연결 실패'}` : '';
+      throw new Error(`${messages[code] || fallback} (${code}${upstream})${diagnostic}`);
     }
     if (version !== chatVersion) return;
     if (!data.topic || data.topic.steps?.length !== 5) throw new Error('계획을 다시 만들어 주세요.');
